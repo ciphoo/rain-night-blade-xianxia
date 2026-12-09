@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>雨夜刀 · 3D</title>
+<style>
+:root{--gold:#e8c98a;--red:#c8102e;--ink:#05070d;--serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun","AR PL UMing CN","Noto Serif CJK SC",serif}
+html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;font-family:var(--serif);color:#e8e2d4}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+#ui{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#ui button{pointer-events:auto;font-family:inherit;color:inherit;cursor:pointer;outline:none;-webkit-appearance:none;appearance:none}
+.hide{display:none!important}
+
+/* ---------- HUD ---------- */
+#hud{position:absolute;left:0;top:0;right:0;padding:calc(12px + env(safe-area-inset-top)) 16px 0 16px}
+#row1{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lab{font-size:13px;letter-spacing:3px;color:#b9b09c;text-shadow:0 1px 3px #000}
+#hp{display:flex;gap:5px}
+#hp i{width:24px;height:11px;border:1px solid rgba(232,201,138,.6);background:rgba(0,0,0,.5);transform:skewX(-20deg)}
+#hp i.on{background:linear-gradient(#ff6a55,#b3161e);box-shadow:0 0 9px rgba(255,70,60,.75)}
+#shield{width:16px;height:16px;border-radius:50%;border:1px solid #9fd0ff;background:radial-gradient(#cfe8ff,#3a6ea8);box-shadow:0 0 10px #6ab0ff;opacity:.18;transition:opacity .2s}
+#shield.on{opacity:1}
+#it{width:min(36vw,210px);height:9px;border:1px solid rgba(160,200,255,.55);background:rgba(0,0,0,.5);transform:skewX(-20deg);overflow:hidden}
+#it i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3a6ea8,#bfe0ff);transition:width .12s}
+#it.full{box-shadow:0 0 12px rgba(140,200,255,.9)}
+#it.full i{background:linear-gradient(90deg,#9fd0ff,#fff)}
+#act{position:absolute;right:16px;top:calc(12px + env(safe-area-inset-top));font-size:14px;letter-spacing:4px;color:#cfc6b0;text-shadow:0 1px 4px #000}
+#combo{position:absolute;right:18px;top:calc(38px + env(safe-area-inset-top));font-size:26px;font-weight:700;color:#fff;text-shadow:0 0 12px rgba(120,180,255,.95),0 2px 4px #000;letter-spacing:3px}
+#boss{position:absolute;left:50%;top:calc(58px + env(safe-area-inset-top));transform:translateX(-50%);width:min(62vw,520px);text-align:center}
+#boss .n{font-size:15px;letter-spacing:8px;color:#f0c8b0;text-shadow:0 0 10px rgba(255,60,30,.85),0 1px 3px #000;margin-bottom:5px}
+#bossBar{height:9px;border:1px solid rgba(255,150,110,.65);background:rgba(0,0,0,.55)}
+#bossBar i{display:block;height:100%;background:linear-gradient(90deg,#7a1410,#ff5a30);transition:width .15s}
+#pause{position:absolute;right:16px;top:calc(72px + env(safe-area-inset-top));width:34px;height:34px;border:1px solid rgba(255,255,255,.3);background:rgba(8,12,20,.45);font-size:13px;line-height:1}
+
+/* ---------- 幕名 / 诗句 / 横幅 ---------- */
+#poem{position:absolute;left:50%;top:31%;transform:translate(-50%,-50%);text-align:center;opacity:0}
+#poem.show{animation:poem 3s ease forwards}
+#poem .t{font-size:16px;letter-spacing:9px;color:#c9c0aa;margin-bottom:16px;text-shadow:0 1px 4px #000}
+#poem .p{display:flex;flex-direction:row-reverse;justify-content:center;gap:1.3em}
+#poem .p div{writing-mode:vertical-rl;font-size:clamp(22px,6vh,40px);letter-spacing:.34em;color:#f6f1e4;text-shadow:0 0 26px rgba(0,0,0,.95),0 2px 6px #000}
+@keyframes poem{0%{opacity:0;transform:translate(-50%,-44%)}12%{opacity:1;transform:translate(-50%,-50%)}78%{opacity:1}100%{opacity:0}}
+@media (max-aspect-ratio:4/5){#poem{top:27%}#act{top:calc(44px + env(safe-area-inset-top));right:60px}#pause{top:calc(40px + env(safe-area-inset-top))}#combo{top:calc(82px + env(safe-area-inset-top))}#boss{top:calc(118px + env(safe-area-inset-top))}}
+#banner{position:absolute;left:50%;top:27%;transform:translate(-50%,-50%);font-size:clamp(30px,7vw,54px);letter-spacing:.4em;color:#fff;text-shadow:0 0 22px rgba(255,80,40,.95),0 3px 8px #000;opacity:0;white-space:nowrap}
+#banner.show{animation:ban 1.6s ease forwards}
+@keyframes ban{0%{opacity:0;letter-spacing:.9em}16%{opacity:1;letter-spacing:.4em}72%{opacity:1}100%{opacity:0}}
+
+/* ---------- 飘字 / 屏外箭头 ---------- */
+.fl{position:absolute;transform:translate(-50%,-50%);font-size:20px;font-weight:700;color:#fff;text-shadow:0 2px 4px #000;animation:fl .8s ease-out forwards;white-space:nowrap}
+.fl.dmg{color:#ffe9b0}.fl.big{font-size:30px;color:#fff3c8}
+.fl.hurt{color:#ff5a4a;font-size:27px}.fl.heal{color:#8dff9a;font-size:22px}
+.fl.perfect{color:#9fd8ff;font-size:32px;letter-spacing:.3em;text-shadow:0 0 14px #4aa8ff,0 2px 4px #000}
+.fl.deflect{color:#bfe6ff;font-size:23px}.fl.ready{color:#d8ecff;font-size:20px;letter-spacing:.25em}
+@keyframes fl{0%{opacity:0;margin-top:10px}15%{opacity:1}100%{opacity:0;margin-top:-48px}}
+#arrows i{position:absolute;left:0;top:0;width:0;height:0;border-left:17px solid #ff5a3a;border-top:10px solid transparent;border-bottom:10px solid transparent;margin:-10px 0 0 -8px;filter:drop-shadow(0 0 6px rgba(255,60,30,.95));display:none}
+#arrows i.boss{border-left-color:#ffd040}
+
+/* ---------- 引导 ---------- */
+#hint{position:absolute;left:50%;top:22%;transform:translateX(-50%);padding:10px 20px;background:rgba(5,7,13,.62);border:1px solid rgba(232,201,138,.5);font-size:16px;letter-spacing:2px;color:#f0e8d4;white-space:nowrap;animation:pulse 1.6s ease-in-out infinite}
+#ghost{position:absolute;left:calc(8vw + env(safe-area-inset-left));bottom:calc(12vh + env(safe-area-inset-bottom));width:120px;height:120px;border-radius:50%;border:2px dashed rgba(255,255,255,.55);animation:pulse 1.2s ease-in-out infinite}
+#ghost::after{content:"";position:absolute;left:50%;top:50%;width:50px;height:50px;margin:-25px 0 0 -25px;border-radius:50%;background:radial-gradient(rgba(255,255,255,.6),rgba(255,255,255,.2));animation:knob 1.6s ease-in-out infinite}
+@keyframes knob{0%,100%{transform:translate(0,0)}35%{transform:translate(34px,-26px)}70%{transform:translate(-30px,22px)}}
+@keyframes pulse{50%{opacity:.5}}
+
+/* ---------- 摇杆 / 按钮 ---------- */
+#stick{position:absolute;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:radial-gradient(rgba(255,255,255,.1),rgba(255,255,255,.02))}
+#knob{position:absolute;left:50%;top:50%;width:54px;height:54px;border-radius:50%;background:radial-gradient(rgba(255,255,255,.6),rgba(255,255,255,.2));transform:translate(-50%,-50%)}
+#pad{position:absolute;right:calc(18px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));width:196px;height:190px}
+#pad button{position:absolute;border-radius:50%;border:1px solid rgba(255,255,255,.42);background:rgba(8,12,20,.45);font-size:26px;padding:0;touch-action:none;overflow:hidden}
+#bAtk{right:0;bottom:0;width:106px;height:106px;font-size:38px!important;border-color:rgba(255,255,255,.7)!important;background:rgba(20,30,48,.55)!important}
+#bDash{right:116px;bottom:4px;width:76px;height:76px;--cd:0}
+#bDash::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(rgba(0,0,0,.62) calc(var(--cd)*360deg),transparent 0);pointer-events:none}
+#bUlt{right:16px;bottom:116px;width:68px;height:68px;font-size:23px!important;opacity:.42}
+#bUlt.ready{opacity:1;border-color:#9fd0ff;box-shadow:0 0 18px rgba(120,190,255,.95);animation:pulse 1s infinite}
+
+/* ---------- 标题 / 增益 / 结算 / 暂停 ---------- */
+#title{position:absolute;inset:0;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;pointer-events:auto;background:radial-gradient(ellipse at 40% 45%,rgba(5,7,13,0) 30%,rgba(5,7,13,.7) 100%)}
+#title .tv{display:flex;flex-direction:column;align-items:center;gap:18px;margin-right:9vw}
+#title .tt{writing-mode:vertical-rl;font-size:clamp(60px,12vw,112px);font-weight:900;color:#f6f1e4;text-shadow:0 0 44px rgba(0,0,0,.95),0 6px 14px #000;letter-spacing:.1em}
+#title .seal{padding:8px 6px;border:2px solid var(--red);color:#e8405a;font-size:15px;letter-spacing:.35em;writing-mode:vertical-rl;background:rgba(200,16,46,.12)}
+#title .sub{position:absolute;left:0;right:0;bottom:calc(98px + env(safe-area-inset-bottom));text-align:center;font-size:15px;letter-spacing:.55em;color:#c9c0aa;text-shadow:0 1px 4px #000}
+#title .go{position:absolute;left:0;right:0;bottom:calc(60px + env(safe-area-inset-bottom));text-align:center;font-size:19px;letter-spacing:.45em;color:#f0e8d4;text-shadow:0 1px 4px #000;animation:pulse 1.5s infinite}
+#title .keys{position:absolute;bottom:calc(18px + env(safe-area-inset-bottom));left:0;right:0;font-size:12px;letter-spacing:2px;color:#9c9484;text-align:center;line-height:1.9;text-shadow:0 1px 3px #000}
+#cards{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;background:rgba(5,7,13,.6);pointer-events:auto;padding:16px}
+#cards .hd{font-size:20px;letter-spacing:.6em;color:#c9c0aa}
+#cards .row{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.card{width:min(28vw,170px);min-width:126px;padding:20px 12px 18px;background:linear-gradient(rgba(22,30,44,.94),rgba(8,11,18,.95));border:1px solid rgba(232,201,138,.5);text-align:center;transition:transform .15s,border-color .15s}
+.card:hover,.card:active{transform:translateY(-6px);border-color:#f4dca4}
+.card .ch{width:62px;height:62px;margin:0 auto 12px;border-radius:50%;border:1px solid rgba(232,201,138,.65);display:flex;align-items:center;justify-content:center;font-size:31px;color:#f0d8a0;background:radial-gradient(rgba(232,201,138,.18),transparent 70%)}
+.card .nm{font-size:22px;letter-spacing:.3em;color:#f6f1e4;margin-bottom:9px;margin-left:.3em}
+.card .ds{font-size:13px;line-height:1.75;color:#b9b09c}
+#over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(5,7,13,.62);pointer-events:auto;gap:14px}
+#over.win{background:linear-gradient(90deg,rgba(5,7,13,0) 22%,rgba(5,7,13,.58) 60%);box-sizing:border-box}
+@media (min-aspect-ratio:115/100){#over.win{padding-left:32vw}}
+@media (max-aspect-ratio:115/100){#over.win{justify-content:flex-start;padding-top:13vh;background:linear-gradient(rgba(5,7,13,.55),rgba(5,7,13,.06) 70%)}}
+#over .big{font-size:clamp(46px,11vw,96px);letter-spacing:.35em;font-weight:900;color:#f6f1e4;text-shadow:0 0 30px #000,0 4px 10px #000;margin-left:.35em}
+#over .big.red{color:#dc2a3e;text-shadow:0 0 34px rgba(200,16,46,.85),0 4px 10px #000}
+#over .rank{width:96px;height:96px;border-radius:50%;border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;font-size:52px;color:var(--gold);background:radial-gradient(rgba(232,201,138,.2),transparent 70%)}
+#over .st{font-size:14px;letter-spacing:2px;color:#c9c0aa;text-align:center;line-height:1.9;padding:0 20px}
+#over .pm{font-size:20px;letter-spacing:.3em;color:#e8e2d4;margin-top:4px}
+#over button,#pauseBox button{margin-top:16px;padding:12px 34px;background:rgba(20,26,38,.9);border:1px solid var(--gold);font-size:18px;letter-spacing:.4em}
+#pauseBox{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:rgba(5,7,13,.72);pointer-events:auto}
+#pauseBox .big{font-size:44px;letter-spacing:.5em;margin-left:.5em;margin-bottom:10px}
+#fade{position:absolute;inset:0;background:#05070d;opacity:0;transition:opacity .45s}
+#fade.on{opacity:1}
+
+/* ---------- 电影化：黑边 / 字幕 / 名牌 ---------- */
+#lbT,#lbB{position:absolute;left:0;right:0;height:0;background:#000;transition:height .7s cubic-bezier(.2,.7,.2,1)}
+#lbT{top:0}#lbB{bottom:0}
+#lbT.on,#lbB.on{height:11vh}
+#sub{position:absolute;left:7vw;right:7vw;bottom:calc(14vh + env(safe-area-inset-bottom));text-align:center;font-size:clamp(17px,2.5vh,24px);letter-spacing:.18em;color:#f2ecdc;text-shadow:0 0 12px #000,0 2px 5px #000;opacity:0;transition:opacity .35s}
+#sub.on{opacity:1}
+#bossCard{position:absolute;left:8vw;bottom:calc(25vh + env(safe-area-inset-bottom));opacity:0}
+#bossCard.show{animation:card 3.2s ease forwards}
+#bossCard .n{font-size:clamp(38px,7vw,76px);font-weight:900;letter-spacing:.3em;color:#f6f1e4;text-shadow:0 0 30px rgba(200,16,46,.9),0 4px 10px #000}
+#bossCard .s{font-size:15px;letter-spacing:.5em;color:#d8b0a0;margin-top:6px;padding-top:8px;border-top:1px solid rgba(232,201,138,.6);text-shadow:0 1px 4px #000}
+@keyframes card{0%{opacity:0;transform:translateX(-24px)}14%{opacity:1;transform:none}80%{opacity:1}100%{opacity:0}}
+#hud,#pad{transition:opacity .5s}
+#hud.cine,#pad.cine{opacity:0;pointer-events:none}
+#hud.cine button,#pad.cine button{pointer-events:none}
+.fl.bark{font-size:17px;font-weight:400;letter-spacing:.12em;color:#ffe6c8;padding:4px 10px;background:rgba(5,7,13,.6);border-left:2px solid #c8102e;animation:flb 1.7s ease-out forwards}
+@keyframes flb{0%{opacity:0;margin-top:8px}12%{opacity:1}80%{opacity:1}100%{opacity:0;margin-top:-14px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <div id="lbT"></div>
+  <div id="lbB"></div>
+  <div id="hud" class="hide">
+    <div id="row1"><span class="lab">气血</span><div id="hp"></div><div id="shield"></div><span class="lab">剑意</span><div id="it"><i></i></div></div>
+    <div id="act"></div><div id="combo"></div>
+    <div id="boss" class="hide"><div class="n">黑风寨主</div><div id="bossBar"><i></i></div></div>
+    <button id="pause">‖</button>
+  </div>
+  <div id="poem"></div>
+  <div id="banner"></div>
+  <div id="floats"></div>
+  <div id="sub"></div>
+  <div id="bossCard"></div>
+  <div id="arrows"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div id="ghost" class="hide"></div>
+  <div id="hint" class="hide"></div>
+  <div id="stick" class="hide"><i id="knob"></i></div>
+  <div id="pad" class="hide">
+    <button id="bUlt">绝</button>
+    <button id="bDash">闪</button>
+    <button id="bAtk">斩</button>
+  </div>
+  <div id="title">
+    <div class="tv"><div class="tt">雨夜刀</div><div class="seal">侠客行</div></div>
+    <div class="sub">五幕 · 一刀 · 雨歇天明</div>
+    <div class="go">点击开始</div>
+    <div class="keys" id="keys"></div>
+  </div>
+  <div id="cards" class="hide"></div>
+  <div id="over" class="hide"></div>
+  <div id="pauseBox" class="hide"><div class="big">暂停</div><button id="pGo">继续</button><button id="pMute">静音</button><button id="pRetry">重闯此幕</button></div>
+  <div id="fade"></div>
+</div>
+<script>/*__ASSETS__*/</script>
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>

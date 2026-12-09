@@ -1,0 +1,1 @@
+[{"n":"q-pickup","w":960,"h":540,"setup":["__G.game.cmd('start'); __G.sim(3.2); __G.game.hero.hp = 3; __G.game._spawnPickup(1.7, 4.4); __G.sim(0.7)"]},{"n":"q0-fight","w":960,"h":540,"q":0,"setup":["__G.game.cmd('start')"],"bot":{"lag":0.2,"sec":12}},{"n":"q1-fight","w":960,"h":540,"q":1,"setup":["__G.game.cmd('start')"],"bot":{"lag":0.2,"sec":12}}]

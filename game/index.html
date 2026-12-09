@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M4 能力演示 · 一页看完</title>
+<style>
+:root{
+  --bg:#14110f; --bg2:#1b1714; --bg3:#231e1a;
+  --line:#2e2822; --line2:#40372f;
+  --fg:#ece6dc; --mute:#91887c; --dim:#6b6358;
+  --amber:#e0a04a; --amber2:#f2c27a; --cool:#7fa0b4; --bad:#c86a5a;
+  --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC","STSong",serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:16px;line-height:1.7;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;opacity:.045;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+.wrap{max-width:1060px;margin:0 auto;padding:0 32px}
+a{color:inherit}
+
+/* nav */
+nav{position:sticky;top:0;z-index:8;backdrop-filter:blur(10px);background:rgba(20,17,15,.78);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:26px;align-items:center;height:56px;font-size:13px;color:var(--mute);overflow-x:auto;white-space:nowrap}
+nav b{color:var(--amber);font-weight:600;letter-spacing:.08em;margin-right:6px}
+nav a{text-decoration:none;transition:.18s}
+nav a:hover{color:var(--amber2)}
+
+/* hero */
+.hero{padding:112px 0 80px}
+.kicker{letter-spacing:.34em;font-size:12px;color:var(--amber)}
+h1{font-family:var(--serif);font-weight:600;font-size:clamp(36px,6vw,66px);line-height:1.16;margin:22px 0 26px;letter-spacing:.01em}
+h1 em{font-style:normal;color:var(--amber2)}
+.sub{color:var(--mute);max-width:660px;font-size:17px;margin:0 0 34px}
+.pill{display:inline-flex;gap:10px;align-items:center;border:1px solid var(--line2);border-radius:999px;padding:7px 16px;font-size:13px;color:var(--mute)}
+.pill i{width:6px;height:6px;border-radius:50%;background:var(--amber);display:block}
+
+/* section */
+section{padding:76px 0;border-top:1px solid var(--line)}
+.head{display:flex;gap:18px;align-items:baseline;flex-wrap:wrap}
+.num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--amber);font-size:13px;letter-spacing:.12em}
+h2{font-family:var(--serif);font-size:30px;margin:0;font-weight:600}
+.lede{color:var(--mute);max-width:700px;margin:14px 0 32px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:24px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:880px){.split{grid-template-columns:1fr}}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-size:14px;color:var(--fg);background:transparent;border:1px solid var(--line2);border-radius:999px;padding:8px 18px;cursor:pointer;transition:.18s}
+button:hover{border-color:var(--amber);color:var(--amber2)}
+button.primary{background:var(--amber);color:#1a1410;border-color:var(--amber);font-weight:600}
+button.primary:hover{background:var(--amber2);color:#1a1410}
+button:disabled{opacity:.45;cursor:not-allowed}
+.stat{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.stat b{color:var(--amber2);font-weight:600}
+label.spd{font-size:13px;color:var(--mute);display:flex;gap:8px;align-items:center}
+input[type=range]{accent-color:var(--amber);width:120px}
+.hint{font-size:12.5px;color:var(--dim);margin-top:14px}
+
+/* sudoku */
+.sudoku{display:grid;grid-template-columns:repeat(9,1fr);width:min(420px,100%);aspect-ratio:1;border:2px solid var(--line2);border-radius:6px;overflow:hidden;background:var(--bg)}
+.sudoku div{display:flex;align-items:center;justify-content:center;font-size:clamp(14px,2.3vw,20px);border-right:1px solid var(--line);border-bottom:1px solid var(--line);color:var(--amber2);font-variant-numeric:tabular-nums;transition:background .12s}
+.sudoku div.br{border-right:2px solid var(--line2)}
+.sudoku div.bb{border-bottom:2px solid var(--line2)}
+.sudoku div.given{color:var(--fg);font-weight:600}
+.sudoku div.cur{background:rgba(224,160,74,.22)}
+.sudoku div.solved{color:var(--amber)}
+
+/* pathfinding */
+.grid{display:grid;grid-template-columns:repeat(var(--cols),1fr);gap:2px;user-select:none;touch-action:none;background:var(--bg);padding:10px;border:1px solid var(--line);border-radius:10px}
+.cell{aspect-ratio:1;border-radius:3px;background:#262019;cursor:crosshair}
+.cell.wall{background:#574b40}
+.cell.vis{background:rgba(127,160,180,.30)}
+.cell.path{background:var(--amber)}
+.cell.start{background:var(--cool)}
+.cell.goal{background:var(--amber2)}
+
+/* data */
+.raw{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:1.65;color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px;max-height:270px;overflow:auto;white-space:pre;margin:0}
+.raw .bad{color:var(--bad)}
+.log{list-style:none;margin:0;padding:0;font-size:13.5px;color:var(--mute)}
+.log li{padding:7px 0;border-bottom:1px dashed var(--line);display:flex;gap:10px}
+.log li:last-child{border-bottom:none}
+.log li b{color:var(--amber2);font-variant-numeric:tabular-nums;min-width:26px;text-align:right}
+.log li.on{color:var(--fg)}
+.insight{border-left:2px solid var(--amber);padding:2px 0 2px 14px;margin-top:18px;font-size:14px;color:var(--fg)}
+.insight span{color:var(--mute)}
+.chart-title{font-size:12px;letter-spacing:.14em;color:var(--dim);margin:18px 0 6px}
+
+/* tone */
+.facts{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+.facts span{font-size:12.5px;color:var(--mute);border:1px solid var(--line2);border-radius:999px;padding:4px 12px}
+.tabs{display:flex;gap:8px;margin-bottom:18px}
+.tab{font-size:13.5px;padding:6px 16px}
+.tab.on{background:var(--bg3);border-color:var(--amber);color:var(--amber2)}
+.tone{font-family:var(--serif);font-size:19px;line-height:1.95;min-height:132px;white-space:pre-line}
+
+/* capability */
+ul.cap{list-style:none;margin:0;padding:0}
+ul.cap li{padding:12px 0;border-bottom:1px solid var(--line);display:grid;grid-template-columns:104px 1fr;gap:14px;font-size:14.5px}
+ul.cap li:last-child{border-bottom:none}
+ul.cap li b{color:var(--amber2);font-weight:600}
+ul.cap li span{color:var(--mute)}
+ul.cap.lim li b{color:var(--cool)}
+.steps{counter-reset:s;list-style:none;margin:0;padding:0}
+.steps li{counter-increment:s;padding:10px 0;border-bottom:1px solid var(--line);display:flex;gap:14px;font-size:14.5px;color:var(--mute)}
+.steps li:last-child{border-bottom:none}
+.steps li::before{content:counter(s,decimal-leading-zero);font-family:ui-monospace,Menlo,monospace;color:var(--amber);font-size:12px;padding-top:4px}
+.steps li b{color:var(--fg);font-weight:600}
+footer{padding:48px 0 80px;color:var(--dim);font-size:13px;border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <b>M4</b>
+  <a href="#s1">01 推理</a><a href="#s2">02 算法</a><a href="#s3">03 数据</a><a href="#s4">04 语感</a><a href="#s5">05 边界</a><a href="#s6">06 怎么用</a>
+</div></nav>
+
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">MINIMAX-M4 · 能力演示</div>
+  <h1>不告诉你我厉害在哪，<br><em>直接算给你看。</em></h1>
+  <p class="sub">下面五个演示全部在你的浏览器里实时运行：数独求解器是我写的、寻路算法是我写的、脏数据是我洗的、三种语气是我写的。没有预渲染图片，没有联网请求。</p>
+  <div class="pill"><i></i>单文件 · 离线可用 · 所有数字可复现</div>
+</header>
+
+<!-- 01 -->
+<section id="s1">
+  <div class="head"><span class="num">01</span><h2>推理：把问题变成可执行的约束</h2></div>
+  <p class="lede">我不会「猜」答案。我会把问题拆成约束，写一个求解器，然后让你看见它是怎么试、怎么错、怎么退回来的。点「解题」看回溯过程。</p>
+  <div class="split">
+    <div class="card">
+      <div class="sudoku" id="sudoku"></div>
+      <div class="row" style="margin-top:18px">
+        <button class="primary" id="sd-solve">解题</button>
+        <button id="sd-new">换一题</button>
+        <button id="sd-instant">直接给答案</button>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <label class="spd">速度 <input type="range" id="sd-speed" min="1" max="240" value="14"></label>
+      </div>
+      <div class="hint">白色 = 题目给定；琥珀色 = 求解器填入；高亮 = 当前尝试的格子。</div>
+    </div>
+    <div class="card">
+      <div class="stat" id="sd-stat">加载中…</div>
+      <ul class="log" id="sd-log" style="margin-top:14px"></ul>
+      <div class="insight" id="sd-insight" style="display:none"></div>
+      <div class="hint" style="margin-top:20px">为什么展示这个：真实任务里的「推理」和这道题同构——约束传播、试错、回溯、验证。区别只是规模：81 格换成分镜表、预算表、排期表。</div>
+    </div>
+  </div>
+</section>
+
+<!-- 02 -->
+<section id="s2">
+  <div class="head"><span class="num">02</span><h2>算法与空间：让机器自己找路</h2></div>
+  <p class="lede">在网格上按住拖动就能画墙。点「寻路」，A* 会实时探索并给出最短路径。冷色是它看过的格子，琥珀色是最终路线。</p>
+  <div class="card">
+    <div class="grid" id="pf-grid"></div>
+    <div class="row" style="margin-top:18px">
+      <button class="primary" id="pf-run">寻路</button>
+      <button id="pf-rand">随机障碍</button>
+      <button id="pf-clear">清空</button>
+    </div>
+    <div class="stat" id="pf-stat" style="margin-top:14px">拖动鼠标画墙 / 擦墙，然后点「寻路」。</div>
+  </div>
+</section>
+
+<!-- 03 -->
+<section id="s3">
+  <div class="head"><span class="num">03</span><h2>数据：脏数据进来，结论出去</h2></div>
+  <p class="lede">左边是一份故意做脏的订单表：日期三种写法、金额带货币符号和千分位、有重复行、有空格、有空值。右边是清洗规则、聚合图表和自动结论——全部由页面里的代码算出来。</p>
+  <div class="split">
+    <div class="card">
+      <div class="chart-title">原始数据（演示数据，非真实业务）</div>
+      <pre class="raw" id="raw"></pre>
+      <div class="row" style="margin-top:16px">
+        <button class="primary" id="dt-run">逐步演示清洗</button>
+        <button id="dt-raw">只看原始</button>
+      </div>
+      <div class="hint">红色 = 这条数据有问题（重复 / 格式不一致 / 缺失）。</div>
+    </div>
+    <div class="card">
+      <div class="stat" id="dt-stat"></div>
+      <ul class="log" id="dt-log" style="margin-top:12px"></ul>
+      <div class="chart-title">已完成订单 · 按类目</div>
+      <div id="chart-cat"></div>
+      <div class="chart-title">已完成订单 · 按日期</div>
+      <div id="chart-date"></div>
+      <div class="insight" id="dt-insight"></div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 -->
+<section id="s4">
+  <div class="head"><span class="num">04</span><h2>语感：同一组事实，三种讲法</h2></div>
+  <p class="lede">写作能力不是「能写字」，是能控制距离。下面三段用的是完全相同的四个事实，切换标签看语气怎么变。</p>
+  <div class="card">
+    <div class="facts">
+      <span>事实 1 · 停留 40 分钟</span><span>事实 2 · 位移为 0</span><span>事实 3 · 手机亮屏 2 次</span><span>事实 4 · 都不是他</span>
+    </div>
+    <div class="tabs" id="tone-tabs">
+      <button class="tab on" data-t="ke">克制</button>
+      <button class="tab" data-t="re">热烈</button>
+      <button class="tab" data-t="co">冷峻</button>
+    </div>
+    <div class="tone" id="tone-text"></div>
+    <div class="hint" style="margin-top:18px">写剧本、审片意见、给客户的消息，本质都是这个：换语气不换事实，不丢信息。</div>
+  </div>
+</section>
+
+<!-- 05 -->
+<section id="s5">
+  <div class="head"><span class="num">05</span><h2>我能做什么，以及做不到什么</h2></div>
+  <p class="lede">能力清单只写我实际能交付的；边界也直接写清楚，省得你踩坑。</p>
+  <div class="split">
+    <div class="card">
+      <div class="chart-title">能交付</div>
+      <ul class="cap">
+        <li><b>推理求解</b><span>把模糊需求拆成约束和步骤，写求解器 / 排期 / 预算表，并可视化过程。</span></li>
+        <li><b>写代码</b><span>单文件工具、脚本、网页、自动化流程；改完会真的跑一遍验证，不只交代码。</span></li>
+        <li><b>数据处理</b><span>清洗、聚合、图表、结论；Excel / CSV / 数据库导出都能吃。</span></li>
+        <li><b>写作设计</b><span>剧本、分镜、文案、报告；Word / PPT / Excel / PDF / 交互页面都能出成品。</span></li>
+        <li><b>多模态</b><span>图片、视频、语音、音乐生成——取决于你的套餐额度和模型可用性。</span></li>
+        <li><b>外部信息</b><span>网页检索、连接器调取（取决于额度与授权）。</span></li>
+        <li><b>长任务</b><span>拆解 → 执行 → 交付文件，而不是停在「我建议」。</span></li>
+      </ul>
+    </div>
+    <div class="card">
+      <div class="chart-title">做不到 / 要注意</div>
+      <ul class="cap lim">
+        <li><b>额度会失败</b><span>生成和检索受套餐限制，用尽是直接报错，不会「慢慢等」。</span></li>
+        <li><b>口型对不上</b><span>AI 视频和配音是两条轨，真人同期声的质感我替代不了。</span></li>
+        <li><b>看不到你</b><span>我看不到你的屏幕和账号，需要你给文件、链接或授权。</span></li>
+        <li><b>会出错</b><span>数字、事实、引用都要复核，尤其是我没查证过的部分。</span></li>
+        <li><b>不是实时</b><span>我是有事做完才回话，不适合当秒回客服。</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 06 -->
+<section id="s6">
+  <div class="head"><span class="num">06</span><h2>拿你的短剧项目举例</h2></div>
+  <p class="lede">这条链路我跑通过，从文字到成片每一步都能接：</p>
+  <div class="card">
+    <ol class="steps">
+      <li><span><b>剧本与逐字稿</b> · 按集拆场、控时长、留钩子</span></li>
+      <li><span><b>分镜与时长表</b> · 每镜景别 / 动作 / 台词 / 声音，逐镜可执行</span></li>
+      <li><span><b>定妆与关键帧</b> · 先锁人物形象，再出图，避免角色漂移</span></li>
+      <li><span><b>视频 / 配音 / BGM</b> · 分轨生成，注意视频模型输出常为静音</span></li>
+      <li><span><b>合成与字幕</b> · 音画对齐、烧录字幕、导出竖屏成片</span></li>
+      <li><span><b>审片页与交付包</b> · 可交互审片、盲测、版本管理</span></li>
+    </ol>
+    <div class="hint" style="margin-top:16px">想验证哪一段，直接说「从第 3 步开始」，我就只跑那一段给你看。</div>
+  </div>
+</section>
+
+<footer>本页所有演示均在浏览器本地实时计算，未发起任何网络请求。数据为演示用途。</footer>
+
+</div>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+const pad2=n=>String(n).padStart(2,'0');
+
+/* ============ 01 SUDOKU ============ */
+(function(){
+  const board=$('#sudoku'), cells=[], stat=$('#sd-stat'), log=$('#sd-log'), insight=$('#sd-insight'), speed=$('#sd-speed');
+  for(let i=0;i<81;i++){
+    const d=document.createElement('div'), r=Math.floor(i/9), c=i%9;
+    if(c%3===2&&c!==8) d.classList.add('br');
+    if(r%3===2&&r!==8) d.classList.add('bb');
+    board.appendChild(d); cells.push(d);
+  }
+  let given=new Array(81).fill(0), raf=0, lastCur=-1, solution=null;
+
+  const ok=(g,i,v)=>{
+    const r=Math.floor(i/9), c=i%9;
+    for(let k=0;k<9;k++){ if(g[r*9+k]===v||g[k*9+c]===v) return false; }
+    const br=Math.floor(r/3)*3, bc=Math.floor(c/3)*3;
+    for(let a=0;a<3;a++) for(let b=0;b<3;b++) if(g[(br+a)*9+bc+b]===v) return false;
+    return true;
+  };
+  function fullGrid(){
+    const g=new Array(81).fill(0);
+    const rec=i=>{
+      if(i===81) return true;
+      for(const v of shuffle([1,2,3,4,5,6,7,8,9])){
+        if(ok(g,i,v)){ g[i]=v; if(rec(i+1)) return true; g[i]=0; }
+      }
+      return false;
+    };
+    rec(0); return g;
+  }
+  function paint(p,markGiven){
+    for(let i=0;i<81;i++){
+      cells[i].textContent=p[i]||'';
+      cells[i].classList.toggle('given',!!(markGiven&&p[i]));
+      cells[i].classList.remove('cur','solved');
+    }
+    lastCur=-1;
+  }
+  function newPuzzle(holes){
+    cancelAnimationFrame(raf);
+    const g=fullGrid(), p=g.slice();
+    shuffle([...Array(81).keys()]).slice(0,holes).forEach(i=>p[i]=0);
+    given=p; solution=null; paint(p,true);
+    log.innerHTML='<li><b>1</b>逐格填候选数，违反行/列/宫约束立即排除</li><li><b>2</b>走不通就撤销上一步（回溯），换下一个候选</li><li><b>3</b>81 格全部满足约束 → 验证通过</li>';
+    insight.style.display='none';
+    stat.innerHTML='已出题 · 空格 <b>'+holes+'</b> 个 · 已知 <b>'+(81-holes)+'</b> 个';
+  }
+  function solve(){
+    const g=given.slice(), steps=[];
+    const rec=i=>{
+      if(i===81) return true;
+      if(g[i]) return rec(i+1);
+      for(let v=1;v<=9;v++){
+        if(ok(g,i,v)){ g[i]=v; steps.push([i,v]); if(rec(i+1)) return true; g[i]=0; steps.push([i,0]); }
+      }
+      return false;
+    };
+    const t0=performance.now(); const done=rec(0); const ms=performance.now()-t0;
+    return {steps,g,done,ms};
+  }
+  function showResult(r){
+    cancelAnimationFrame(raf);
+    paint(r.g,false);
+    for(let i=0;i<81;i++){ if(!given[i]) cells[i].classList.add('solved'); }
+    const back=r.steps.filter(s=>s[1]===0).length;
+    stat.innerHTML='已解出 · 尝试 <b>'+r.steps.length+'</b> 步 · 回溯 <b>'+back+'</b> 次 · 求解器实际耗时 <b>'+r.ms.toFixed(1)+'</b> ms';
+    log.innerHTML=
+      '<li class="on"><b>1</b>逐格填候选数，违反行/列/宫约束立即排除</li>'+
+      '<li class="on"><b>2</b>走不通就撤销上一步（回溯），换下一个候选</li>'+
+      '<li class="on"><b>3</b>81 格全部满足约束 → 验证通过</li>';
+    insight.style.display='block';
+    insight.innerHTML='这一题求解器试了 <b>'+r.steps.length+'</b> 步、回退 <b>'+back+'</b> 次才收敛。<span>人靠直觉跳步，机器靠穷举加剪枝——这就是「把推理变成可执行程序」。</span>';
+  }
+  function animate(r){
+    cancelAnimationFrame(raf);
+    paint(given,true);
+    const steps=r.steps; let i=0;
+    const frame=()=>{
+      const end=Math.min(steps.length,i+ +speed.value);
+      if(lastCur>=0) cells[lastCur].classList.remove('cur');
+      for(;i<end;i++){
+        const [idx,v]=steps[i];
+        if(v){ cells[idx].textContent=v; cells[idx].classList.add('cur'); lastCur=idx; }
+        else { cells[idx].textContent=''; }
+      }
+      stat.innerHTML='搜索中 · 已走 <b>'+i+'</b> / '+steps.length+' 步';
+      if(i<steps.length) raf=requestAnimationFrame(frame); else showResult(r);
+    };
+    frame();
+  }
+  $('#sd-solve').onclick=()=>{ const r=solve(); if(!r.done){ stat.textContent='无解'; return; } animate(r); };
+  $('#sd-instant').onclick=()=>{ const r=solve(); if(!r.done){ stat.textContent='无解'; return; } showResult(r); };
+  $('#sd-new').onclick=()=>newPuzzle(46);
+  newPuzzle(46);
+})();
+
+/* ============ 02 A* ============ */
+(function(){
+  const COLS=24, ROWS=12, N=COLS*ROWS;
+  const S=1*COLS+1, G=(ROWS-2)*COLS+(COLS-2);
+  const board=$('#pf-grid'), stat=$('#pf-stat'), wall=new Uint8Array(N);
+  board.style.setProperty('--cols',COLS);
+  const cells=[];
+  for(let i=0;i<N;i++){
+    const d=document.createElement('div'); d.className='cell'; d.dataset.i=i;
+    board.appendChild(d); cells.push(d);
+  }
+  const mark=()=>{ cells[S].classList.add('start'); cells[G].classList.add('goal'); };
+  mark();
+  const set=(i,v)=>{ if(i===S||i===G) return; wall[i]=v; cells[i].classList.toggle('wall',!!v); };
+  let drawing=false, erase=false;
+  board.addEventListener('pointerdown',e=>{
+    const el=e.target.closest('.cell'); if(!el) return;
+    drawing=true; const i=+el.dataset.i; erase=!!wall[i]; set(i,erase?0:1); e.preventDefault();
+  });
+  board.addEventListener('pointermove',e=>{
+    if(!drawing) return;
+    const el=document.elementFromPoint(e.clientX,e.clientY);
+    const c=el&&el.closest?el.closest('.cell'):null;
+    if(c&&c.dataset.i!==undefined) set(+c.dataset.i,erase?0:1);
+  });
+  window.addEventListener('pointerup',()=>{drawing=false;});
+  const clearVis=()=>cells.forEach(c=>c.classList.remove('vis','path'));
+  const h=i=>Math.abs(Math.floor(i/COLS)-Math.floor(G/COLS))+Math.abs(i%COLS-G%COLS);
+  function astar(){
+    const g=new Float64Array(N).fill(Infinity), f=new Float64Array(N).fill(Infinity);
+    const came=new Int32Array(N).fill(-1), closed=new Uint8Array(N), inOpen=new Uint8Array(N);
+    const open=[S]; g[S]=0; f[S]=h(S); inOpen[S]=1; const order=[];
+    while(open.length){
+      let bi=0; for(let k=1;k<open.length;k++) if(f[open[k]]<f[open[bi]]) bi=k;
+      const cur=open.splice(bi,1)[0]; inOpen[cur]=0;
+      if(cur===G) break;
+      if(closed[cur]) continue; closed[cur]=1; order.push(cur);
+      const r=Math.floor(cur/COLS), c=cur%COLS, nb=[];
+      if(r>0) nb.push(cur-COLS); if(r<ROWS-1) nb.push(cur+COLS);
+      if(c>0) nb.push(cur-1); if(c<COLS-1) nb.push(cur+1);
+      for(const n of nb){
+        if(wall[n]||closed[n]) continue;
+        const ng=g[cur]+1;
+        if(ng<g[n]){ g[n]=ng; f[n]=ng+h(n); came[n]=cur; if(!inOpen[n]){ open.push(n); inOpen[n]=1; } }
+      }
+    }
+    const path=[]; let c=G;
+    if(came[G]!==-1){ while(c!==-1){ path.push(c); c=came[c]; } path.reverse(); }
+    return {order,path,found:path.length>0};
+  }
+  let raf=0;
+  function run(){
+    cancelAnimationFrame(raf); clearVis();
+    const t0=performance.now(); const r=astar(); const ms=performance.now()-t0;
+    if(!r.found){ stat.innerHTML='<b style="color:var(--bad)">走不通</b> · 探索了 <b>'+r.order.length+'</b> 格 · 耗时 <b>'+ms.toFixed(2)+'</b> ms · 把墙擦开一点再试'; return; }
+    let i=0;
+    const frame=()=>{
+      const end=Math.min(r.order.length,i+6);
+      for(;i<end;i++) cells[r.order[i]].classList.add('vis');
+      if(i<r.order.length){ raf=requestAnimationFrame(frame); }
+      else{
+        r.path.forEach(p=>cells[p].classList.add('path'));
+        const turn=r.path.length-1;
+        stat.innerHTML='找到最短路 · 长度 <b>'+turn+'</b> 格 · 探索 <b>'+r.order.length+'</b> 格 · 耗时 <b>'+ms.toFixed(2)+'</b> ms';
+      }
+    };
+    frame();
+  }
+  $('#pf-run').onclick=run;
+  $('#pf-clear').onclick=()=>{ cancelAnimationFrame(raf); wall.fill(0); cells.forEach(c=>c.classList.remove('wall','vis','path')); stat.textContent='已清空。拖动鼠标画墙，然后点「寻路」。'; };
+  $('#pf-rand').onclick=()=>{
+    cancelAnimationFrame(raf); clearVis(); wall.fill(0); cells.forEach(c=>c.classList.remove('wall'));
+    for(let i=0;i<N;i++) if(i!==S&&i!==G&&Math.random()<0.3) set(i,1);
+    run();
+  };
+})();
+
+/* ============ 03 DATA ============ */
+(function(){
+  const RAW=[
+'order_id,date,category,amount,status',
+'A1001,2026-11-01,短剧,¥1299.00,已完成',
+'A1002,2026/11/1,短劇,899,完成',
+'A1002,2026/11/1,短劇,899,完成',
+'A1003,11月2日,短视频,¥450,已完成',
+'A1004,2026-11-02, 短视频 ,450,已完成',
+'A1005,2026-11-03,电商,¥2080.50,已退款',
+'A1006,2026/11/03,电商,2080.5,已完成',
+'A1007,2026-11-04,直播,¥0,已完成',
+'A1008,2026-11-04,直播,,已完成',
+'A1009,2026-11-05,短剧,¥1299,已完成',
+'A1010,2026/11/5,短視頻,320,退款',
+'A1011,11月6日,短剧,1599,已完成',
+'A1012,2026-11-06,电商,¥899.00,已完成',
+'A1013,2026-11-07,直播,¥1200,已完成',
+'A1014,2026/11/7,短剧,1299,已完成',
+'A1015,2026-11-08,短视频,¥560,完成',
+'A1016,2026-11-08,电商,1450,已完成',
+'A1017,11月9日,直播,¥980,已完成',
+'A1018,2026-11-09,短劇,¥1299.00,已完成',
+'A1019,2026-11-10,短视频,¥420,已完成',
+'A1020,2026/11/10,电商,1899,已退款'
+].join('\n');
+
+  const CAT={'短劇':'短剧','短視頻':'短视频'};
+  const ST={'完成':'已完成','退款':'已退款'};
+  const money=v=>'¥'+v.toLocaleString('zh-CN',{minimumFractionDigits:0,maximumFractionDigits:2});
+
+  const badLine=(l)=>{
+    const f=l.split(',');
+    if(f.some(s=>s!==s.trim())) return true;
+    if(!/^A\d{4}$/.test(f[0].trim())) return true;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(f[1].trim())) return true;
+    if(CAT[f[2].trim()]||f[2].trim()==='') return true;
+    if(f[3].trim()===''||!/^\d+(\.\d+)?$/.test(f[3].trim())) return true;
+    if(ST[f[4].trim()]) return true;
+    return false;
+  };
+  const seenRaw=new Set();
+  $('#raw').innerHTML=RAW.split('\n').map((l,i)=>{
+    if(i===0) return '<span style="color:var(--dim)">'+l+'</span>';
+    const id=l.split(',')[0].trim(); const dup=seenRaw.has(id); seenRaw.add(id);
+    return (dup||badLine(l))?'<span class="bad">'+l+'</span>':l;
+  }).join('\n');
+
+  function clean(){
+    const lines=RAW.split('\n').map(l=>l.trim()).filter(Boolean);
+    lines.shift();
+    const seen=new Set(), rows=[];
+    let dup=0,trimFix=0,dateFix=0,catFix=0,amtFix=0,blank=0,stFix=0;
+    lines.forEach(l=>{
+      const rawf=l.split(','), f=rawf.map(s=>s.trim());
+      rawf.forEach(s=>{ if(s!==s.trim()) trimFix++; });
+      const [id,date,cat,amt,status]=f;
+      if(seen.has(id)){ dup++; return; } seen.add(id);
+      let d=date;
+      if(/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(d)){ const [y,m,dd]=d.split('/'); d=y+'-'+pad2(m)+'-'+pad2(dd); dateFix++; }
+      else if(/^\d{1,2}月\d{1,2}日$/.test(d)){ const m=d.match(/(\d+)月(\d+)日/); d='2026-'+pad2(m[1])+'-'+pad2(m[2]); dateFix++; }
+      const c=CAT[cat]||cat; if(c!==cat) catFix++;
+      let a=null;
+      if(amt===''){ blank++; }
+      else { const num=Number(amt.replace(/[¥,\s元]/g,'')); if(!Number.isNaN(num)){ a=num; if(amt!==String(num)) amtFix++; } }
+      const s=ST[status]||status; if(s!==status) stFix++;
+      rows.push({id,date:d,cat:c,amt:a,status:s});
+    });
+    const done=rows.filter(r=>r.status==='已完成'&&r.amt!==null);
+    const byCat={}, byDate={};
+    done.forEach(r=>{ byCat[r.cat]=(byCat[r.cat]||0)+r.amt; byDate[r.date]=(byDate[r.date]||0)+r.amt; });
+    const catArr=Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([k,v])=>({k,v}));
+    const dateArr=Object.entries(byDate).sort((a,b)=>a[0]<b[0]?-1:1).map(([k,v])=>({k:k.slice(5),v}));
+    const total=catArr.reduce((s,d)=>s+d.v,0);
+    const refund=rows.filter(r=>r.status==='已退款'&&r.amt!==null).reduce((s,r)=>s+r.amt,0);
+    const log=[
+      ['丢弃重复行', dup, '按 order_id 去重'],
+      ['修正首尾空格', trimFix, '字段 trim'],
+      ['统一日期格式', dateFix, '2026/11/1、11月2日 → 2026-11-01'],
+      ['统一类目写法', catFix, '短劇→短剧、短視頻→短视频'],
+      ['解析金额', amtFix, '去掉 ¥ 与千分位'],
+      ['统一状态', stFix, '完成→已完成、退款→已退款'],
+      ['金额缺失', blank, '不计入合计'],
+      ['纳入统计', done.length, '仅「已完成」且金额有效']
+    ];
+    return {rows,done,catArr,dateArr,total,refund,log,rawCount:lines.length};
+  }
+
+  function hbars(data){
+    const W=440,rowH=36,pad={l:70,r:74,t:6,b:6},H=data.length*rowH+pad.t+pad.b;
+    const max=Math.max(...data.map(d=>d.v),1);
+    let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img">';
+    data.forEach((d,i)=>{
+      const y=pad.t+i*rowH,w=(d.v/max)*(W-pad.l-pad.r);
+      s+='<text x="'+(pad.l-10)+'" y="'+(y+rowH/2+5)+'" text-anchor="end" fill="#ece6dc" font-size="13">'+d.k+'</text>';
+      s+='<rect x="'+pad.l+'" y="'+(y+8)+'" width="'+Math.max(w,2)+'" height="'+(rowH-16)+'" rx="3" fill="#e0a04a"/>';
+      s+='<text x="'+(pad.l+Math.max(w,2)+8)+'" y="'+(y+rowH/2+5)+'" fill="#91887c" font-size="12">'+money(d.v)+'</text>';
+    });
+    return s+'</svg>';
+  }
+  function vbars(data){
+    const W=440,H=210,pad={l:6,r:6,t:22,b:28};
+    const max=Math.max(...data.map(d=>d.v),1),n=data.length,gap=6;
+    const bw=(W-pad.l-pad.r-gap*(n-1))/n;
+    let s='<svg viewBox="0 0 '+W+' '+H+'" width="100%" role="img">';
+    s+='<line x1="'+pad.l+'" y1="'+(H-pad.b)+'" x2="'+(W-pad.r)+'" y2="'+(H-pad.b)+'" stroke="#2e2822" stroke-width="1"/>';
+    data.forEach((d,i)=>{
+      const x=pad.l+i*(bw+gap),h=(d.v/max)*(H-pad.t-pad.b),y=H-pad.b-h;
+      s+='<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+Math.max(h,1)+'" rx="3" fill="#7fa0b4"/>';
+      s+='<text x="'+(x+bw/2)+'" y="'+(y-6)+'" text-anchor="middle" fill="#91887c" font-size="10">'+Math.round(d.v)+'</text>';
+      s+='<text x="'+(x+bw/2)+'" y="'+(H-pad.b+16)+'" text-anchor="middle" fill="#6b6358" font-size="10">'+d.k+'</text>';
+    });
+    return s+'</svg>';
+  }
+
+  const R=clean();
+  const stat=$('#dt-stat'), logEl=$('#dt-log'), catEl=$('#chart-cat'), dateEl=$('#chart-date'), ins=$('#dt-insight');
+
+  function renderLog(n){
+    logEl.innerHTML=R.log.map((l,i)=>'<li class="'+(i<n?'on':'')+'"><b>'+l[1]+'</b><span>'+l[0]+'<span style="color:var(--dim)"> · '+l[2]+'</span></span></li>').join('');
+  }
+  function renderCharts(){
+    catEl.innerHTML=hbars(R.catArr); dateEl.innerHTML=vbars(R.dateArr);
+    const top=R.catArr[0], share=(top.v/R.total*100).toFixed(0);
+    ins.innerHTML='结论：<b>'+top.k+'</b> 贡献 <b>'+money(top.v)+'</b>，占已完成总额 <b>'+share+'%</b>；退款金额 <b>'+money(R.refund)+'</b>，占发生总额 <b>'+(R.refund/(R.total+R.refund)*100).toFixed(0)+'%</b>。<span>这类「一句话结论」是清洗之后顺手就能给的，不用再等你提问。</span>';
+  }
+  function renderAll(){ stat.innerHTML='原始 <b>'+R.rawCount+'</b> 行 → 有效 <b>'+R.done.length+'</b> 行 · 已完成总额 <b>'+money(R.total)+'</b>'; renderLog(R.log.length); renderCharts(); }
+  renderAll();
+
+  let timer=0;
+  $('#dt-run').onclick=()=>{
+    clearInterval(timer); let n=0;
+    stat.innerHTML='清洗中…'; catEl.innerHTML=''; dateEl.innerHTML=''; ins.innerHTML='';
+    renderLog(0);
+    timer=setInterval(()=>{
+      n++; renderLog(n);
+      if(n>=R.log.length){ clearInterval(timer); renderAll(); }
+    },320);
+  };
+  $('#dt-raw').onclick=()=>{
+    clearInterval(timer);
+    stat.innerHTML='原始 <b>'+R.rawCount+'</b> 行 · 尚未清洗';
+    logEl.innerHTML='<li><b>·</b><span>点「逐步演示清洗」看每条规则命中多少数据。</span></li>';
+    catEl.innerHTML=''; dateEl.innerHTML=''; ins.innerHTML='';
+  };
+})();
+
+/* ============ 04 TONE ============ */
+(function(){
+  const T={
+    ke:'她在便利店门口站了四十分钟。\n雨没停，她也没走。\n手机亮过两次，都不是他。\n后来灯箱换了一轮颜色，她才想起自己到底在等什么——\n不是人，是一句准话。',
+    re:'四十分钟。雨水顺着伞骨往下淌，她一步没挪。\n屏幕亮了两次，两次都不是他的名字。\n她把伞往旁边挪了挪，好像这样，\n就能离那两个字近一点。',
+    co:'观测对象于便利店雨棚下停留 40 分钟，期间位移为 0。\n通讯设备触发 2 次，来源均非目标人物。\n环境照度随灯箱切换变化一次。\n结论：等待行为持续，触发条件未满足。'
+  };
+  const box=$('#tone-text');
+  box.textContent=T.ke;
+  $$('#tone-tabs .tab').forEach(b=>b.onclick=()=>{
+    $$('#tone-tabs .tab').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on'); box.textContent=T[b.dataset.t];
+  });
+})();
+</script>
+</body>
+</html>

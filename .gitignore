@@ -1,0 +1,29 @@
+# Python 构建缓存
+__pycache__/
+*.py[cod]
+*.pyo
+.Python
+
+# Node 构建产物与依赖
+node_modules/
+dist/
+build/
+.vite/
+.cache/
+
+# 本地运行产生的中间产物
+shots/
+preview/
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# 操作系统文件
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 编辑器 / IDE
+.vscode/
+.idea/
+*.swp

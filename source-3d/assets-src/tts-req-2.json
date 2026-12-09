@@ -1,0 +1,76 @@
+{
+ "requests": [
+  {
+   "text": "敢闯我黑风寨，留下命来！",
+   "voice_id": "Chinese (Mandarin)_Reliable_Executive",
+   "speed": 0.88,
+   "pitch": -4,
+   "emotion": "angry",
+   "output_file": "vo_boss1"
+  },
+  {
+   "text": "小的们，给我上！",
+   "voice_id": "Chinese (Mandarin)_Reliable_Executive",
+   "speed": 0.95,
+   "pitch": -4,
+   "emotion": "angry",
+   "output_file": "vo_boss2"
+  },
+  {
+   "text": "有点本事，再接我一刀！",
+   "voice_id": "Chinese (Mandarin)_Reliable_Executive",
+   "speed": 0.92,
+   "pitch": -4,
+   "emotion": "angry",
+   "output_file": "vo_boss3"
+  },
+  {
+   "text": "有人闯寨！",
+   "voice_id": "Chinese (Mandarin)_Unrestrained_Young_Man",
+   "speed": 1.1,
+   "pitch": 0,
+   "emotion": "surprised",
+   "output_file": "bark1"
+  },
+  {
+   "text": "放箭！",
+   "voice_id": "Chinese (Mandarin)_Unrestrained_Young_Man",
+   "speed": 1.1,
+   "pitch": 1,
+   "emotion": "angry",
+   "output_file": "bark2"
+  },
+  {
+   "text": "围住他！",
+   "voice_id": "Chinese (Mandarin)_Unrestrained_Young_Man",
+   "speed": 1.1,
+   "pitch": 0,
+   "emotion": "angry",
+   "output_file": "bark3"
+  },
+  {
+   "text": "别让他跑了！",
+   "voice_id": "Chinese (Mandarin)_Unrestrained_Young_Man",
+   "speed": 1.1,
+   "pitch": 1,
+   "emotion": "angry",
+   "output_file": "bark4"
+  },
+  {
+   "text": "点子扎手！",
+   "voice_id": "Chinese (Mandarin)_Unrestrained_Young_Man",
+   "speed": 1.05,
+   "pitch": -1,
+   "emotion": "fearful",
+   "output_file": "bark5"
+  },
+  {
+   "text": "上！",
+   "voice_id": "Chinese (Mandarin)_Unrestrained_Young_Man",
+   "speed": 1.1,
+   "pitch": 0,
+   "emotion": "angry",
+   "output_file": "bark6"
+  }
+ ]
+}

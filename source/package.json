@@ -1,0 +1,17 @@
+{
+  "name": "rainblade25d",
+  "version": "0.1.0",
+  "description": "雨夜刀 · 2.5D 斜 45° 等轴 + 搜打撤原型（Three.js）",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "python3 -m http.server 8080 --directory dist"
+  },
+  "keywords": ["game", "three.js", "isometric", "extraction"],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  }
+}

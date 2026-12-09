@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset='utf-8'><style>html,body{margin:0;background:#222}canvas{display:block}</style>
+<script type='importmap'>{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body><canvas id='c'></canvas>
+<script type='module'>
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+const W=1600,H=900;
+const r=new THREE.WebGLRenderer({canvas:document.getElementById('c'),antialias:true,preserveDrawingBuffer:true});
+r.setSize(W,H,false); document.getElementById('c').width=W; document.getElementById('c').height=H;
+r.toneMapping=THREE.ACESFilmicToneMapping; r.toneMappingExposure=1.2;
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x30343a);
+scene.add(new THREE.HemisphereLight(0xdfe8ff,0x30302a,1.6));
+const dl=new THREE.DirectionalLight(0xffffff,2.4); dl.position.set(3,6,5); scene.add(dl);
+const dl2=new THREE.DirectionalLight(0x88aaff,1.2); dl2.position.set(-4,3,-5); scene.add(dl2);
+const cam=new THREE.PerspectiveCamera(30,W/H,0.1,100);
+window.__shots=[];
+const params=new URLSearchParams(location.search);
+const files=(params.get('files')||'assets-src/UAL1_Standard.glb').split(',');
+const poses=(params.get('poses')||'A_TPose:0').split(',');
+const view=params.get('view')||'front';
+let loaded=0; const all=[];
+for(const f of files){
+  const g=await new GLTFLoader().loadAsync('/'+f);
+  all.push(g); loaded++;
+}
+window.__info=all.map(g=>({anims:g.animations.map(a=>a.name), bones:[] }));
+const n=poses.length; const cols=Math.min(n,6); const rows=Math.ceil(n/cols);
+const cw=W/cols, ch=H/rows; r.setScissorTest(true); r.autoClear=false;
+r.setClearColor(0x30343a); r.clear();
+const g0=all[0];
+for(let i=0;i<n;i++){
+  const [name,tm]=poses[i].split(':');
+  let clip=null, src=0;
+  for(let k=0;k<all.length;k++){ const c=all[k].animations.find(a=>a.name===name); if(c){clip=c;src=k;} }
+  const obj=SkeletonUtils.clone(all[src].scene);
+  const mix=new THREE.AnimationMixer(obj);
+  if(clip){ const a=mix.clipAction(clip); a.play(); mix.setTime(parseFloat(tm)); }
+  scene.add(obj);
+  const col=i%cols, row=Math.floor(i/cols);
+  const vp=new THREE.Vector4(col*cw, H-(row+1)*ch, cw, ch);
+  r.setViewport(vp); r.setScissor(vp);
+  const c=new THREE.Vector3(0,1.0,0);
+  const d=5.2;
+  if(view==='front') cam.position.set(c.x,1.3,c.z+d);
+  else if(view==='side') cam.position.set(c.x+d,1.3,c.z);
+  else if(view==='back') cam.position.set(c.x,1.3,c.z-d);
+  else cam.position.set(c.x+d*0.7,2.6,c.z+d*0.7);
+  cam.aspect=cw/ch; cam.fov=26; cam.updateProjectionMatrix();
+  cam.lookAt(c);
+  r.clearDepth(); r.render(scene,cam);
+  scene.remove(obj);
+}
+window.__done=true;
+window.__data=document.getElementById('c').toDataURL('image/jpeg',0.9);
+window.__bones=(()=>{ const out=[]; all[0].scene.traverse(o=>{ if(o.isBone) out.push(o.name); }); return out; })();
+</script></body></html>

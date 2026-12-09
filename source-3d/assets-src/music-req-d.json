@@ -1,0 +1,44 @@
+{
+ "requests": [
+  {
+   "prompt": "武侠动作游戏战斗配乐，纯器乐，绝对没有人声、没有合唱、没有哼唱。竹笛主旋律，琵琶扫弦，古筝轮指，中国大鼓与板鼓，节奏明快，雨夜竹林刀光剑影，130 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "d_act0"
+  },
+  {
+   "prompt": "武侠动作游戏战斗配乐，纯器乐，绝对没有人声、没有合唱、没有哼唱。唢呐与竹笛对奏，大鼓铙钹，肃杀紧张，荒村夜战，138 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "d_act1"
+  },
+  {
+   "prompt": "武侠动作游戏战斗配乐，纯器乐，绝对没有人声、没有合唱、没有哼唱。古筝快板，弦乐顿弓，铜管重音，战鼓密集，断桥夜战，145 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "d_act2"
+  },
+  {
+   "prompt": "武侠动作游戏战斗配乐，纯器乐，绝对没有人声、没有合唱、没有哼唱。二胡与琵琶主奏，弦乐铺底，战鼓，悲壮激昂，山门冲阵，150 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "d_act3"
+  },
+  {
+   "prompt": "史诗头目战配乐，纯器乐，绝对没有人声、没有合唱、没有哼唱。低沉大鼓，唢呐，铜管与弦乐，压迫感，黑暗狂暴，155 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "d_boss"
+  }
+ ]
+}

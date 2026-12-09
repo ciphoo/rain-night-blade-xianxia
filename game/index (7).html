@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《听见》短剧样片 · 审片页</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Outfit:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --cream:#f7f5f0;
+  --card:#ffffff;
+  --line:#e9e3d6;
+  --line-soft:#f0ebe1;
+  --ink:#14171e;
+  --ink-2:#3a4256;
+  --ink-3:#7c7a72;
+  --primary:#c97b3f;
+  --primary-soft:rgba(201,123,63,.10);
+  --rose:#b06367;
+  --rose-soft:rgba(176,99,103,.10);
+  --slate:#5c6473;
+  --slate-soft:rgba(92,100,115,.09);
+  --serif:'DM Serif Display','Noto Serif SC','Songti SC',serif;
+  --sans:'Outfit','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  --mono:'JetBrains Mono','SFMono-Regular',Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+  background:var(--cream);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:14.5px;
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+  padding-bottom:64px;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(680px 420px at 12% -8%, rgba(201,123,63,.10), transparent 62%),
+    radial-gradient(620px 400px at 92% 4%, rgba(176,99,103,.09), transparent 60%);
+}
+.wrap{position:relative;z-index:1;max-width:1040px;margin:0 auto;padding:0 24px}
+@media (min-width:768px){.wrap{padding:0 40px}}
+
+/* ---------- header ---------- */
+header{padding:56px 0 36px;border-bottom:1px solid var(--line);margin-bottom:40px}
+.kicker{font-family:var(--mono);font-size:11.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--primary);margin-bottom:18px}
+h1{font-family:var(--serif);font-weight:400;font-size:44px;line-height:1.12;letter-spacing:-.01em;margin-bottom:14px}
+@media (max-width:768px){h1{font-size:32px}}
+.sub{font-size:15.5px;color:var(--ink-2);max-width:640px;margin-bottom:10px}
+.spec{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.pill{font-family:var(--mono);font-size:11.5px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink-2)}
+.pill.hot{border-color:rgba(201,123,63,.42);background:var(--primary-soft);color:var(--primary)}
+
+/* ---------- sections ---------- */
+section{margin-bottom:52px}
+.sec-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.sec-head svg{color:var(--primary);flex:none}
+h2{font-family:var(--serif);font-weight:400;font-size:25px;letter-spacing:-.005em}
+@media (max-width:768px){h2{font-size:21px}}
+.sec-note{font-size:13px;color:var(--ink-3);margin-bottom:20px;max-width:720px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.card+.card{margin-top:14px}
+
+/* ---------- lede ---------- */
+.lede{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:22px;box-shadow:0 4px 16px -2px rgba(0,0,0,.05)}
+.lede p{font-size:15.5px;color:var(--ink-2);margin-bottom:10px}
+.lede p:last-child{margin-bottom:0}
+.lede strong{color:var(--ink);font-weight:600}
+.callout{background:var(--primary-soft);border:1px solid rgba(201,123,63,.26);border-radius:14px;padding:16px 18px;font-size:14px;color:var(--ink-2)}
+.callout b{color:var(--primary)}
+.warn{background:rgba(176,99,103,.07);border:1px solid rgba(176,99,103,.24)}
+
+/* ---------- kv ---------- */
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line-soft);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+@media (max-width:768px){.kv{grid-template-columns:repeat(2,1fr)}}
+.kv-item{background:#fff;padding:16px 18px}
+.kv-label{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-bottom:6px}
+.kv-val{font-family:var(--serif);font-size:26px;line-height:1.15;color:var(--ink)}
+.kv-val small{font-family:var(--sans);font-size:13px;color:var(--ink-3);margin-left:3px}
+
+/* ---------- bench ---------- */
+.bench{display:grid;grid-template-columns:150px 1fr 64px;gap:14px;align-items:center;padding:8px 0}
+@media (max-width:768px){.bench{grid-template-columns:110px 1fr 52px;gap:10px}}
+.bench .label{font-size:13.5px;color:var(--ink-2)}
+.bar-bg{height:16px;background:var(--line-soft);border-radius:6px;overflow:hidden}
+.bar-fill{height:100%;background:linear-gradient(90deg,var(--primary),#d99a63);border-radius:6px}
+.bar-fill.rose{background:linear-gradient(90deg,var(--rose),#c88a8d)}
+.bar-fill.slate{background:linear-gradient(90deg,var(--slate),#7d8593)}
+.bench .val{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);text-align:right}
+
+/* ---------- characters ---------- */
+.cast{display:grid;grid-template-columns:7fr 5fr;gap:14px}
+@media (max-width:768px){.cast{grid-template-columns:1fr}}
+.person{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.person-top{display:flex;align-items:baseline;gap:10px;margin-bottom:4px;flex-wrap:wrap}
+.person-name{font-family:var(--serif);font-size:23px}
+.role{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--ink-3)}
+.role.a{border-color:rgba(201,123,63,.4);color:var(--primary);background:var(--primary-soft)}
+.role.b{border-color:rgba(176,99,103,.4);color:var(--rose);background:var(--rose-soft)}
+.person dl{margin-top:14px}
+.person dt{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);margin-bottom:3px}
+.person dd{font-size:13.5px;color:var(--ink-2);margin-bottom:11px}
+.person dd:last-child{margin-bottom:0}
+.tag{color:var(--primary);font-weight:600}
+
+/* ---------- tables ---------- */
+.tbl-wrap{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);text-align:left;padding:11px 12px;background:#fbfaf7;border-bottom:1px solid var(--line);white-space:nowrap;font-weight:500}
+td{padding:11px 12px;border-bottom:1px solid var(--line-soft);color:var(--ink-2);vertical-align:top}
+tr:last-child td{border-bottom:none}
+td.mono,th.mono{font-family:var(--mono);font-size:11.5px;white-space:nowrap}
+.tname{color:var(--ink);font-weight:500}
+.tag-sm{font-family:var(--mono);font-size:10px;padding:1.5px 6px;border-radius:5px;white-space:nowrap;border:1px solid var(--line);color:var(--ink-3)}
+.tag-sm.hi{border-color:rgba(201,123,63,.4);color:var(--primary);background:var(--primary-soft)}
+.tag-sm.mid{border-color:rgba(92,100,115,.35);color:var(--slate);background:var(--slate-soft)}
+.tag-sm.rose{border-color:rgba(176,99,103,.4);color:var(--rose);background:var(--rose-soft)}
+.trust-yes{color:#2f6f5e;font-weight:600}
+.trust-no{color:var(--rose)}
+
+/* ---------- motif ---------- */
+.motif-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:14px}
+@media (max-width:768px){.motif-grid{grid-template-columns:1fr}}
+.motif-svg{width:100%;height:auto;display:block}
+.legend{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;font-size:12.5px;color:var(--ink-3)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
+
+/* ---------- timeline ---------- */
+.tl-shell{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.tl-lane{display:flex;height:34px;border-radius:9px;overflow:hidden;border:1px solid var(--line)}
+.tl-seg{position:relative;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:10px;color:#fff;letter-spacing:.02em;min-width:0}
+.tl-seg.sil{background:#3c4250}
+.tl-seg.hum{background:#7d8593}
+.tl-seg.m4{background:var(--primary)}
+.tl-seg.dr{background:var(--rose)}
+.tl-seg.boom{background:#a85a2c}
+.tl-seg.hb{background:#6e5b4a}
+.tl-marks{position:relative;height:26px;margin-top:5px}
+.tl-marks span{position:absolute;transform:translateX(-50%);font-family:var(--mono);font-size:10px;color:var(--ink-3)}
+.tl-marks span::before{content:"";position:absolute;left:50%;top:-6px;width:1px;height:6px;background:var(--line)}
+.tl-legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:12px;color:var(--ink-3)}
+.tl-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;vertical-align:middle}
+
+/* ---------- rhythm steps ---------- */
+.timeline{position:relative;margin-top:6px}
+.timeline::before{content:"";position:absolute;left:22px;top:6px;bottom:6px;width:2px;background:linear-gradient(180deg,var(--primary),var(--rose))}
+.step{position:relative;padding-left:60px;margin-bottom:26px}
+.step:last-child{margin-bottom:0}
+.step-icon{position:absolute;left:6px;top:0;width:36px;height:36px;border-radius:50%;background:#fff;border:2px solid var(--primary);display:inline-flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;color:var(--primary)}
+.step h4{font-size:15px;font-weight:600;color:var(--ink);margin-bottom:3px}
+.step .t{font-family:var(--mono);font-size:11px;color:var(--primary);margin-bottom:5px}
+.step p{font-size:13.5px;color:var(--ink-2)}
+
+/* ---------- controls ---------- */
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.btn{font-family:var(--sans);font-size:12.5px;padding:6px 13px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink-2);cursor:pointer;transition:all .18s ease}
+.btn:hover{border-color:var(--primary);color:var(--primary);transform:translateY(-1px)}
+.btn.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.toolbar .spacer{flex:1}
+.hint{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+
+/* ---------- checklist ---------- */
+.qa{background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.04)}
+.qa-item{padding:16px 18px;border-bottom:1px solid var(--line-soft);display:grid;grid-template-columns:26px 1fr;gap:12px;align-items:start}
+.qa-item:last-child{border-bottom:none}
+.qa-n{width:24px;height:24px;border-radius:50%;border:1px solid var(--primary);color:var(--primary);font-family:var(--mono);font-size:11px;display:flex;align-items:center;justify-content:center}
+.qa-item h5{font-size:14.5px;font-weight:600;color:var(--ink);margin-bottom:3px}
+.qa-item p{font-size:13px;color:var(--ink-2)}
+.qa-item .rec{color:var(--primary);font-weight:600}
+
+footer{border-top:1px solid var(--line);padding-top:22px;font-size:12.5px;color:var(--ink-3);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+
+/* ---------- mobile table stack ---------- */
+@media (max-width:768px){
+  .shot-table thead{display:none}
+  .shot-table,.shot-table tbody,.shot-table tr,.shot-table td{display:block;width:100%}
+  .shot-table tr{border-bottom:1px solid var(--line);padding:12px 14px}
+  .shot-table tr:last-child{border-bottom:none}
+  .shot-table td{border:none;padding:4px 0;display:grid;grid-template-columns:74px 1fr;gap:10px}
+  .shot-table td::before{content:attr(data-l);font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);padding-top:2px}
+  .shot-table.hide-heart .heart-col{display:none}
+}
+.heart-col{color:var(--rose)}
+.heart-cell{color:var(--rose)}
+.hide-heart .heart-col{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">Screening Deck · 待审片</div>
+  <h1>《听见》</h1>
+  <p class="sub">离婚冷静期第 30 天，我听见了他的心声。一部成本压到地板、但靠一个听觉母题撑起 60 集的竖屏短剧。</p>
+  <div class="spec">
+    <span class="pill hot">竖屏 9:16</span>
+    <span class="pill">单集 85 秒</span>
+    <span class="pill">20 镜</span>
+    <span class="pill">1 个景</span>
+    <span class="pill">2 位演员 + 1 配音</span>
+    <span class="pill">0 特效</span>
+  </div>
+</header>
+
+<section>
+  <div class="lede">
+    <p><strong>一句话：</strong>一个被丈夫算计到净身出户的女人，在民政局签字那天突然能听见他心里的话——然后她把笔放下了。</p>
+    <p><strong>真正的资产不是剧情，是那个"听见"的声音。</strong>短剧最贵的东西是听觉条件反射：观众一听到那个音，就知道要出事了。这条母题做成记忆点，60 集全部复用，制作成本趋近于零。</p>
+  </div>
+  <div class="callout warn"><b>关于数据：</b>本页所有"当下热度"判断均为经验判断，<b>未经检索核实</b>（检索额度已耗尽）。文末已标注哪些需要你复核。</div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M2 12h20"/></svg>
+    <h2>成本账本</h2>
+  </div>
+  <p class="sec-note">相对刻度（越高越贵），非绝对报价。真正的开销不在这里——拍完 60 集和投流才是。</p>
+  <div class="card">
+    <div class="bench"><span class="label">场景置景</span><div class="bar-bg"><div class="bar-fill slate" style="width:30%"></div></div><span class="val">低</span></div>
+    <div class="bench"><span class="label">演员</span><div class="bar-bg"><div class="bar-fill slate" style="width:30%"></div></div><span class="val">低</span></div>
+    <div class="bench"><span class="label">配音</span><div class="bar-bg"><div class="bar-fill" style="width:12%"></div></div><span class="val">极低</span></div>
+    <div class="bench"><span class="label">视效 / 特技</span><div class="bar-bg"><div class="bar-fill" style="width:0%"></div></div><span class="val">0</span></div>
+    <div class="bench"><span class="label">拍摄（1 个工作日）</span><div class="bar-bg"><div class="bar-fill slate" style="width:30%"></div></div><span class="val">低</span></div>
+    <div class="bench"><span class="label">后期（单集 2 天）</span><div class="bar-bg"><div class="bar-fill rose" style="width:58%"></div></div><span class="val">中</span></div>
+    <div class="bench"><span class="label">音乐授权</span><div class="bar-bg"><div class="bar-fill" style="width:10%"></div></div><span class="val">极低</span></div>
+    <div class="bench"><span class="label">投流买量</span><div class="bar-bg"><div class="bar-fill" style="width:0%"></div></div><span class="val">0 起</span></div>
+  </div>
+  <div class="kv" style="margin-top:14px">
+    <div class="kv-item"><div class="kv-label">景</div><div class="kv-val">1<small>个</small></div></div>
+    <div class="kv-item"><div class="kv-label">演员</div><div class="kv-val">2<small>位</small></div></div>
+    <div class="kv-item"><div class="kv-label">特效</div><div class="kv-val">0<small>元</small></div></div>
+    <div class="kv-item"><div class="kv-label">母题授权</div><div class="kv-val">0<small>元</small></div></div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/></svg>
+    <h2>人物</h2>
+  </div>
+  <p class="sec-note">两位露脸 + 一层不露脸的心声。全剧的情绪引擎是"声画对不上"——反派永远不能演出坏的痕迹，观众得自己发现。</p>
+  <div class="cast">
+    <div class="person">
+      <div class="person-top"><span class="person-name">林昭</span><span class="role a">女主 · 29</span></div>
+      <dl>
+        <dt>处境</dt><dd>结婚 4 年，替丈夫还了 3 年债。名下无房无存款，社保是他交的，债务签收人是她。</dd>
+        <dt>弧线</dt><dd>被算计者 → 知情者 → 操盘者。全剧 60 集的成长曲线。</dd>
+        <dt>表演难点</dt><dd>台词极少，全靠眼神。最难的是"听到"那一刻<span class="tag">不能演得太明显</span>——她要装没听见，观众要能看出她在演。</dd>
+        <dt>选角</dt><dd>28-32 岁，骨相清冷，不笑比笑好看。每场戏必有重音。</dd>
+        <dt>配音</dt><dd>兼任"心声层"，轻微变调处理，模拟"从别人心里听到"的质感。</dd>
+      </dl>
+    </div>
+    <div class="person">
+      <div class="person-top"><span class="person-name">周衡</span><span class="role b">反派 · 33</span></div>
+      <dl>
+        <dt>两张脸</dt><dd>表面是温柔体面的丈夫，私下是精密算计的操盘手。对外永远不撕破脸。</dd>
+        <dt>功能</dt><dd>读心内容的来源。<span class="tag">永远在演人设，心声层才是真面目</span>——全剧爽点的唯一出处。</dd>
+        <dt>表演红线</dt><dd>全程不能有"坏"的表演痕迹。演过头这剧就废了。</dd>
+        <dt>心声质感</dt><dd>低沉、贴耳、带气声。不做反派腔，要像<span class="tag">日常说话</span>——越平静越可怕。</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <div class="person-top" style="margin-bottom:10px"><span class="person-name">心声层</span><span class="role">不露脸 · 可与女主同人</span></div>
+    <p style="font-size:13.5px;color:var(--ink-2)">比周衡实际声线低 2-3 个半音，贴耳、微混响（0.1-0.2s），必须用领夹麦单独录一轨，后期与现场收音严格分离——<b>串音是这剧唯一的技术性死穴</b>。预留配角（陈曼 / 老律师 / 闺蜜）延后到第 2-6 集再锁，不影响首集开机。</p>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+    <h2>BGM 清单</h2>
+  </div>
+  <p class="sec-note">选曲法：短剧 BGM 按<b>功能位</b>选，不按"哪首最火"选。功能位固定，你去正版曲库挑当下播放量最高的版本，永远不会错。下面 10 条覆盖一整部剧的情绪需求。</p>
+  <div class="tbl-wrap scroll">
+    <table>
+      <thead><tr><th class="mono">#</th><th>功能位</th><th>推荐曲目 / 类型</th><th>检索关键词</th><th>版权来源</th><th>热度状态</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">01</td><td class="tname">记忆点：听见瞬间</td><td>原创 4 音动机 <b>M-4</b></td><td class="mono">—</td><td>原创 = 零成本</td><td><span class="tag-sm hi">本案已定</span></td></tr>
+        <tr><td class="mono">02</td><td class="tname">逆袭 / 打脸高潮</td><td>Battle Without Honor or Human（怒首领蜂）</td><td class="mono">怒首领蜂 纯音乐</td><td>抖音正版库 / Artlist</td><td><span class="tag-sm hi">高 · 通用模板</span></td></tr>
+        <tr><td class="mono">03</td><td class="tname">崛起 / 翻盘</td><td>Interstellar Main Theme（No Dialogue）</td><td class="mono">星际穿越 纯音乐 授权</td><td>抖音正版库 / Artlist</td><td><span class="tag-sm hi">高 · 国内外双用</span></td></tr>
+        <tr><td class="mono">04</td><td class="tname">布局 / 反转</td><td>Money Heist Theme（Remix）</td><td class="mono">Money Heist Theme Remix</td><td>Artlist / Epidemic</td><td><span class="tag-sm mid">中高</span></td></tr>
+        <tr><td class="mono">05</td><td class="tname">悬疑 / 揭密</td><td>Unravel（Tokyo Ghoul OP）</td><td class="mono">Unravel 纯音乐 钢琴</td><td>抖音正版库</td><td><span class="tag-sm mid">中高</span></td></tr>
+        <tr><td class="mono">06</td><td class="tname">虐恋 / 心碎</td><td>Snowfall / Sway</td><td class="mono">Snowfall 纯音乐</td><td>抖音正版库 / Epidemic</td><td><span class="tag-sm mid">中高</span></td></tr>
+        <tr><td class="mono">07</td><td class="tname">悬念 / 倒计时</td><td>The Final Countdown</td><td class="mono">The Final Countdown</td><td>需单独授权</td><td><span class="tag-sm mid">中</span></td></tr>
+        <tr><td class="mono">08</td><td class="tname">反派得意 / 诡异</td><td>恐怖拨弦（半音）+ 低音提琴</td><td class="mono">tension pizzicato</td><td>Artlist / Epidemic</td><td><span class="tag-sm mid">中 · 按功能选</span></td></tr>
+        <tr><td class="mono">09</td><td class="tname">情绪爆点（中文）</td><td>爱如火 / 乌梅子酱</td><td class="mono">原名直接搜</td><td>抖音正版库</td><td><span class="tag-sm mid">中 · 红过且版权清楚</span></td></tr>
+        <tr><td class="mono">10</td><td class="tname">断点 / 收尾</td><td>心跳 + 单音掐断</td><td class="mono">音效库</td><td>抖音 / 爱给</td><td><span class="tag-sm hi">本案已定</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="callout" style="margin-top:14px"><b>版权红线：</b>国内发布走抖音 / 快手 / 微信视频号 / 红果的官方正版曲库（随片入库，不另收费）。<b>出海必须换</b>——Artlist / Epidemic Sound / Musicbed。直接拿国内曲库包去发海外容易吃 DMCA。</div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>
+    <h2>记忆点母题 M-4</h2>
+  </div>
+  <p class="sec-note">本案不靠现成曲，靠一条自制动机。短剧真正值钱的不是 BGM 好不好听，是观众听到某个音就知道要出事。</p>
+  <div class="motif-grid">
+    <div class="card">
+      <svg class="motif-svg" viewBox="0 0 600 200" role="img" aria-label="M-4 四音动机音高走向：降E 降E 升G 升F">
+        <line x1="30" y1="168" x2="570" y2="168" stroke="#e9e3d6" stroke-width="1.5" stroke-dasharray="4 4"/>
+        <polyline points="90,132 220,132 350,52 480,87" fill="none" stroke="#c97b3f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <polyline points="480,87 520,87" fill="none" stroke="#b06367" stroke-width="3" stroke-linecap="round"/>
+        <g stroke="#b06367" stroke-width="3" stroke-linecap="round">
+          <line x1="508" y1="75" x2="532" y2="99"/><line x1="532" y1="75" x2="508" y2="99"/>
+        </g>
+        <circle cx="90" cy="132" r="10" fill="#fff" stroke="#c97b3f" stroke-width="3.5"/>
+        <circle cx="220" cy="132" r="10" fill="#fff" stroke="#c97b3f" stroke-width="3.5"/>
+        <circle cx="350" cy="52" r="10" fill="#c97b3f" stroke="#c97b3f" stroke-width="3.5"/>
+        <circle cx="480" cy="87" r="10" fill="#fff" stroke="#b06367" stroke-width="3.5"/>
+        <text x="90" y="164" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="13" fill="#3a4256">降E</text>
+        <text x="220" y="164" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="13" fill="#3a4256">降E</text>
+        <text x="350" y="164" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="13" fill="#3a4256">升G</text>
+        <text x="480" y="164" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="13" fill="#3a4256">升F</text>
+        <text x="90" y="112" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10.5" fill="#7c7a72">沉</text>
+        <text x="220" y="112" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10.5" fill="#7c7a72">沉</text>
+        <text x="350" y="32" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10.5" fill="#c97b3f">上跳</text>
+        <text x="520" y="65" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="10.5" fill="#b06367">掐断</text>
+        <text x="30" y="192" font-family="JetBrains Mono,monospace" font-size="10.5" fill="#7c7a72">M-4 = 降E → 降E → 升G → 升F（半音下行 + 掐断）</text>
+      </svg>
+      <div class="callout" style="margin-bottom:14px;font-size:12.5px;padding:12px 14px"><b>v1.1 修正</b>：初稿写"降A"是错的——<b>升G 与降A 在十二平均律里同音高（415.30Hz）</b>，"上跳再落下"根本不成立。改为 <b>升F（369.99Hz）</b>，半音下行再掐断，才是真正的"阴森一沉"。</div><div class="legend">
+        <span><i style="background:#c97b3f"></i>主音 / 上跳 = 内容是坏的</span>
+        <span><i style="background:#b06367"></i>半音下行 + 掐断 = 信息到这儿断了，同时是断点钩子</span>
+      </div>
+    </div>
+    <div class="card">
+      <p style="font-size:12px;font-family:var(--mono);color:var(--ink-3);letter-spacing:.1em;text-transform:uppercase;margin-bottom:12px">全剧 60 集复用规则</p>
+      <div style="display:grid;gap:9px">
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center"><span style="font-size:13px;color:var(--ink-2)">听到关键谎言</span><span class="tag-sm hi">原样 · 4 音</span></div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center"><span style="font-size:13px;color:var(--ink-2)">听到致命真相</span><span class="tag-sm mid">加低频 +3dB</span></div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center"><span style="font-size:13px;color:var(--ink-2)">女主即将反击</span><span class="tag-sm rose">加弦乐 + 鼓点</span></div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center"><span style="font-size:13px;color:var(--ink-2)">单集断点</span><span class="tag-sm rose">只留第 4 音</span></div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center"><span style="font-size:13px;color:var(--ink-2)">反派察觉异常</span><span class="tag-sm mid">全升 2 半音</span></div>
+      </div>
+      <p style="font-size:12.5px;color:var(--ink-3);margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)">一条动机复用 60 集，版权 0、改编 0。<b style="color:var(--primary)">这是"不烧钱"和"能火"能同时成立的原因。</b></p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    <h2>声画时间轴 · 85 秒</h2>
+  </div>
+  <p class="sec-note">BGM 不是铺底，是编剧。下方是第 1 集的完整声音调度，刻度对齐分镜号。</p>
+  <div class="tl-shell">
+    <div class="tl-lane">
+      <div class="tl-seg sil" style="width:8.2%"></div>
+      <div class="tl-seg hum" style="width:5.9%"></div>
+      <div class="tl-seg hum" style="width:3.5%"></div>
+      <div class="tl-seg m4" style="width:4.7%">M-4</div>
+      <div class="tl-seg hum" style="width:9.4%"></div>
+      <div class="tl-seg dr" style="width:5.9%"></div>
+      <div class="tl-seg sil" style="width:7.1%"></div>
+      <div class="tl-seg dr" style="width:10.6%"></div>
+      <div class="tl-seg m4" style="width:5.9%"></div>
+      <div class="tl-seg boom" style="width:15.3%">爆发</div>
+      <div class="tl-seg hb" style="width:5.9%"></div>
+      <div class="tl-seg hb" style="width:11.8%"></div>
+      <div class="tl-seg sil" style="width:5.8%"></div>
+    </div>
+    <div class="tl-marks">
+      <span style="left:0%">1</span><span style="left:4.7%">2</span><span style="left:8.2%">3</span><span style="left:14.1%">4</span><span style="left:17.6%">5</span><span style="left:22.4%">6</span><span style="left:27.1%">7</span><span style="left:31.8%">8</span><span style="left:37.6%">9</span><span style="left:41.2%">10</span><span style="left:44.7%">11</span><span style="left:49.4%">12</span><span style="left:55.3%">13</span><span style="left:61.2%">14</span><span style="left:65.9%">15</span><span style="left:71.8%">16</span><span style="left:76.5%">17</span><span style="left:82.4%">18</span><span style="left:88.2%">19</span><span style="left:94.1%">20</span>
+    </div>
+    <div class="tl-legend">
+      <span><i style="background:#3c4250"></i>静默 / 环境音</span>
+      <span><i style="background:#7d8593"></i>底噪嗡鸣</span>
+      <span><i style="background:#c97b3f"></i>M-4 母题</span>
+      <span><i style="background:#b06367"></i>鼓点推进</span>
+      <span><i style="background:#a85a2c"></i>爆发版</span>
+      <span><i style="background:#4a5262"></i>心跳 / 残响</span>
+    </div>
+    <div class="tl-marks" style="margin-top:16px;height:auto;display:grid;grid-template-columns:repeat(4,1fr);gap:8px">
+      <div style="position:static;transform:none"><span style="position:static;font-family:var(--sans);font-size:12.5px;color:var(--ink-2)">0:00 <b>红章 + 签字</b></span></div>
+      <div style="position:static;transform:none"><span style="position:static;font-family:var(--sans);font-size:12.5px;color:var(--ink-2)">0:15 <b>M-4 首现</b></span></div>
+      <div style="position:static;transform:none"><span style="position:static;font-family:var(--sans);font-size:12.5px;color:var(--ink-2)">0:47 <b>笔放下了</b></span></div>
+      <div style="position:static;transform:none"><span style="position:static;font-family:var(--sans);font-size:12.5px;color:var(--ink-2)">1:05 <b>心声破音</b></span></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 3v18M3 8h4M3 16h4"/></svg>
+    <h2>分镜表 · 第 1 集《听见》</h2>
+  </div>
+  <p class="sec-note">点标签可以筛段落；点"蒙住心声列"可以做盲测——只看观众能听见的那一层，检查声画对不上的节奏够不够狠。</p>
+  <div class="toolbar">
+    <button class="btn on" data-filter="all">全部</button>
+    <button class="btn" data-filter="hook">钩子</button>
+    <button class="btn" data-filter="voice">心声</button>
+    <button class="btn" data-filter="payoff">爽点</button>
+    <button class="btn" data-filter="cliff">断点</button>
+    <span class="spacer"></span>
+    <button class="btn" id="toggleCol">蒙住心声列</button>
+    <span class="hint" id="rowCount">20 镜 / 85 秒</span>
+  </div>
+  <div class="tbl-wrap">
+    <div class="scroll">
+      <table class="shot-table" id="shotTable">
+        <thead><tr>
+          <th class="mono">#</th><th class="mono">时码</th><th>景别 / 机位</th><th>画面</th><th>表面台词</th><th class="heart-col">心声（画外）</th><th>声音 · BGM</th>
+        </tr></thead>
+        <tbody>
+          <tr data-cat="hook"><td class="mono" data-l="镜号">01</td><td class="mono" data-l="时码">0:00-0:04</td><td data-l="景别">特写·俯拍桌面</td><td data-l="画面">两本结婚证被推入画面，红章清晰</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">环境音：叫号"A023号"、纸张摩擦。<b>无 BGM</b></td></tr>
+          <tr data-cat="hook"><td class="mono" data-l="镜号">02</td><td class="mono" data-l="时码">0:04-0:07</td><td data-l="景别">大特写·手部</td><td data-l="画面">女主笔尖悬在签名栏上方，停顿</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">极弱心跳，底噪 -30dB</td></tr>
+          <tr data-cat="hook"><td class="mono" data-l="镜号">03</td><td class="mono" data-l="时码">0:07-0:12</td><td data-l="景别">中景·过肩（周衡背对镜头）</td><td data-l="画面">周衡温和地推证件</td><td data-l="表面台词">周衡（表面）："我净身出户，房子都给你。"</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">底噪嗡鸣进入（-24dB）</td></tr>
+          <tr data-cat="hook"><td class="mono" data-l="镜号">04</td><td class="mono" data-l="时码">0:12-0:15</td><td data-l="景别">特写·女主正脸</td><td data-l="画面">抬眼，礼貌性微笑</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">心跳声叠入</td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">05</td><td class="mono" data-l="时码">0:15-0:19</td><td data-l="景别">近景·周衡侧脸</td><td data-l="画面">笑容分毫未变</td><td data-l="表面台词">—</td><td class="heart-col heart-cell" data-l="心声">"呵，她一分都拿不到。"</td><td data-l="声音"><b>M-4 首现</b>（钢琴单音，4 音）</td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">06</td><td class="mono" data-l="时码">0:19-0:23</td><td data-l="景别">特写·女主</td><td data-l="画面">睫毛一颤，笑容僵住半拍</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音"><b>环境音瞬间抽空（-6dB）</b>，造"失聪感"</td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">07</td><td class="mono" data-l="时码">0:23-0:27</td><td data-l="景别">中景·双人同框</td><td data-l="画面">周衡伸手替她理了一下头发</td><td data-l="表面台词">"别多想，我这是心疼你。"</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">底噪嗡鸣加重</td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">08</td><td class="mono" data-l="时码">0:27-0:32</td><td data-l="景别">特写·周衡（浅焦侧逆光）</td><td data-l="画面">—</td><td data-l="表面台词">—</td><td class="heart-col heart-cell" data-l="心声">"三千万的债，明天就到她的签收人名下。"</td><td data-l="声音"><b>M-4 变奏</b>（加低频，+3dB）</td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">09</td><td class="mono" data-l="时码">0:32-0:35</td><td data-l="景别">大特写·女主瞳孔</td><td data-l="画面">瞳孔一缩</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音"><b>耳鸣高频起</b>（3kHz）+ 心跳重击</td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">10</td><td class="mono" data-l="时码">0:35-0:38</td><td data-l="景别">特写·女主</td><td data-l="画面">嘴唇微动</td><td data-l="表面台词">女主（很轻）："你刚才……说什么？"</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">耳鸣 + 心跳叠层</td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">11</td><td class="mono" data-l="时码">0:38-0:42</td><td data-l="景别">中景·周衡</td><td data-l="画面">愣 0.5 秒，随即无辜摊手</td><td data-l="表面台词">"我说，我净身出户。"</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">耳鸣退，<b>鼓点首次进入</b></td></tr>
+          <tr data-cat="voice"><td class="mono" data-l="镜号">12</td><td class="mono" data-l="时码">0:42-0:47</td><td data-l="景别">特写·周衡（过肩侧位）</td><td data-l="画面">—</td><td data-l="表面台词">—</td><td class="heart-col heart-cell" data-l="心声">"她要是能听见，是药吃少了。"</td><td data-l="声音">鼓点密一档，持续推进</td></tr>
+          <tr data-cat="payoff"><td class="mono" data-l="镜号">13</td><td class="mono" data-l="时码">0:47-0:52</td><td data-l="景别">特写·女主手部</td><td data-l="画面">笔被慢慢放下，<b>没有签字</b></td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">鼓点骤停 → 留白 0.5s → <b>M-4 完整版</b>（弦乐入）</td></tr>
+          <tr data-cat="payoff"><td class="mono" data-l="镜号">14</td><td class="mono" data-l="时码">0:52-0:56</td><td data-l="景别">中景·女主</td><td data-l="画面">把结婚证推了回去</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">弦乐推起</td></tr>
+          <tr data-cat="payoff"><td class="mono" data-l="镜号">15</td><td class="mono" data-l="时码">0:56-1:01</td><td data-l="景别">近景·女主（低机位仰拍）</td><td data-l="画面">眼神变了，第一次直视镜头</td><td data-l="表面台词">"结婚证我不领了。周衡——这三千万的债，我签。"</td><td class="heart-col" data-l="心声">—</td><td data-l="声音"><b>BGM 爆点：鼓 + 弦乐全开</b>（M-4 爆发版）</td></tr>
+          <tr data-cat="payoff"><td class="mono" data-l="镜号">16</td><td class="mono" data-l="时码">1:01-1:05</td><td data-l="景别">特写·周衡</td><td data-l="画面">笑容僵住，喉结动了一下</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">BGM 保持高位</td></tr>
+          <tr data-cat="cliff"><td class="mono" data-l="镜号">17</td><td class="mono" data-l="时码">1:05-1:10</td><td data-l="景别">特写·周衡</td><td data-l="画面">额角渗出一滴汗</td><td data-l="表面台词">—</td><td class="heart-col heart-cell" data-l="心声"><b>（破音）"你干什么？！"</b></td><td data-l="声音"><b>BGM 骤停</b> → 只剩心跳 + 耳鸣残响</td></tr>
+          <tr data-cat="cliff"><td class="mono" data-l="镜号">18</td><td class="mono" data-l="时码">1:10-1:15</td><td data-l="景别">黑屏（字幕一点微光）</td><td data-l="画面">字幕渐显</td><td data-l="表面台词">—</td><td class="heart-col heart-cell" data-l="心声"><b>（耳语）"她……到底什么时候能听见的？"</b></td><td data-l="声音">只剩心跳，越来越慢</td></tr>
+          <tr data-cat="cliff"><td class="mono" data-l="镜号">19</td><td class="mono" data-l="时码">1:15-1:20</td><td data-l="景别">特写·结婚证红章</td><td data-l="画面">红章占满画面</td><td data-l="表面台词">画外：女主轻笑一声</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">心跳停 → <b>M-4 只剩第 4 音（掐断）</b></td></tr>
+          <tr data-cat="cliff"><td class="mono" data-l="镜号">20</td><td class="mono" data-l="时码">1:20-1:25</td><td data-l="景别">字幕卡</td><td data-l="画面">「第 1 集 完」+ 下集钩子文案</td><td data-l="表面台词">—</td><td class="heart-col" data-l="心声">—</td><td data-l="声音">静默</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v4H4zM4 12h10v8H4z"/></svg>
+    <h2>节奏骨架</h2>
+  </div>
+  <div class="timeline">
+    <div class="step"><span class="step-icon">1</span><div class="t">0:00 - 0:07</div><h4>钩子</h4><p>3 秒内出现"红章 + 签字"的反常悬念，手指被钩住。</p></div>
+    <div class="step"><span class="step-icon">2</span><div class="t">0:07 - 0:15</div><h4>交代</h4><p>一句话说清"他要净身出户"——这句话本身是谎。</p></div>
+    <div class="step"><span class="step-icon">3</span><div class="t">0:15 - 0:19</div><h4>第一次翻盘</h4><p>M-4 首现，观众第一次听见真相。整集的引爆点。</p></div>
+    <div class="step"><span class="step-icon">4</span><div class="t">0:19 - 0:35</div><h4>拉锯</h4><p>她装没听见，他继续说，信息量翻倍——债务线抛出来。</p></div>
+    <div class="step"><span class="step-icon">5</span><div class="t">0:47 - 1:01</div><h4>爽点</h4><p>放下笔 + 推回证件 + "这债我签"。全剧第一个反杀。</p></div>
+    <div class="step"><span class="step-icon">6</span><div class="t">1:05 - 1:25</div><h4>断点</h4><p>心声破音 + 黑屏耳语 + 掐断音，把观众按在下一集。</p></div>
+  </div>
+  <div class="callout" style="margin-top:18px"><b>短剧硬规则：</b>0-3 秒必须有反常画面或反常台词；每 15 秒必须有一次信息增量；最后 5 秒必须留一个"没说完的事"。</div>
+</section>
+
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+    <h2>样片 v1.0 · 已产出</h2>
+  </div>
+  <p class="sec-note">竖屏 768×1376 · 30.4 秒 · 烧录字幕（表面台词白、底部；心声玫红、抬高 430px）。以下为成片的实际剪辑结构，已按生成结果修正原分镜表。</p>
+  <div class="tbl-wrap">
+    <div class="scroll">
+      <table>
+        <thead><tr><th class="mono">时间</th><th>画面</th><th>声音</th><th>字幕</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">0.0-0.7</td><td>双人过肩，周衡推结婚证</td><td>叫号广播 + 底噪</td><td>—</td></tr>
+          <tr><td class="mono">0.7-6.8</td><td>结婚证特写 → 笔尖悬在"签字"上</td><td>纸张摩擦、心跳（极弱）</td><td>—</td></tr>
+          <tr><td class="mono">6.8-9.8</td><td>周衡正脸，开口说话</td><td>表面台词</td><td><span style="color:#14171e">白：我净身出户，房子都给你。</span></td></tr>
+          <tr><td class="mono">9.8-12.8</td><td>女主闭眼（听到）</td><td><b>心声 + M-4 首现 + 耳鸣起</b></td><td><span style="color:#b06367">玫红：呵，她一分都拿不到。</span></td></tr>
+          <tr><td class="mono">12.8-14.8</td><td>女主睁眼、侧头</td><td>底噪 + 心跳</td><td>—</td></tr>
+          <tr><td class="mono">14.8-16.6</td><td>女主开口</td><td>表面台词</td><td><span style="color:#14171e">白：你刚才……说什么？</span></td></tr>
+          <tr><td class="mono">16.6-19.9</td><td>周衡侧脸特写</td><td><b>心声与表面台词叠声 + M-4 变奏</b></td><td><span style="color:#b06367">玫红（高）</span> + <span style="color:#14171e">白（低）</span>同屏</td></tr>
+          <tr><td class="mono">19.9-23.8</td><td>女主冷静特写 → 起身</td><td><b>台词 + M-4 爆发版 + BGM 峰值</b></td><td><span style="color:#14171e">白：结婚证我不领了。这三千万的债，我签。</span></td></tr>
+          <tr><td class="mono">23.8-26.0</td><td>手部空镜（笔放下、结婚证推回）</td><td>心跳</td><td>—</td></tr>
+          <tr><td class="mono">26.0-27.9</td><td><b>黑屏</b></td><td><b>BGM 硬切静默 + 心声破音</b></td><td><span style="color:#b06367">玫红：你干什么？！</span></td></tr>
+          <tr><td class="mono">27.9-30.4</td><td>黑屏片尾卡</td><td>耳语 + 心跳 + <b>M-4 第四音掐断</b></td><td>第 1 集 完 / 听见 / 下集钩子</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="callout warn" style="margin-top:14px"><b>三个遗留问题：</b>① H3/H3-Max 额度用不了（一次扣 1041 积分，账户盖不住），改用 Hailuo-2.3 走老额度路径，<b>但它输出是静音的</b>，所以全片声音都是后期手工搭的；② <b>C 段 6.5s 后模型自己"加"了一个陌生男人</b>，角色一致性崩了，已剪掉 0-6s 之外的段落；③ 配音是后期 TTS 叠加，<b>口型对不上</b>，正式版必须同期声。</div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+    <h2>待你拍板</h2>
+  </div>
+  <p class="sec-note">样片 v1.0 已产出（见上）。这 5 条定下来，我就能直接出第 2-5 集逐字稿，或用同一条管线再做 2-3 集测连戏。</p>
+  <div class="qa">
+    <div class="qa-item"><div class="qa-n">1</div><div><h5>平台</h5><p>国内（抖音 / 快手 / 红果）还是冲出海？出海要重做台词节奏 + BGM 库，而且"读心"要换成"能看见日记"这类更强设定。</p></div></div>
+    <div class="qa-item"><div class="qa-n">2</div><div><h5>心声层做法</h5><p>变调处理（省钱，质感一般）还是单独配音（加钱，质感好）？<span class="rec">建议单独配音</span>——质感决定这剧成不成立。</p></div></div>
+    <div class="qa-item"><div class="qa-n">3</div><div><h5>结局基调</h5><p>爽剧（大女主彻底反杀）还是虐恋（他其实是爱她）？决定全剧走向，得早定。</p></div></div>
+    <div class="qa-item"><div class="qa-n">4</div><div><h5>演员</h5><p>有没有现成的？如果没有，我按"素人能演"的标准重调剧本，台词更口语、更短。</p></div></div>
+    <div class="qa-item"><div class="qa-n">5</div><div><h5>画幅</h5><p>确认竖屏 9:16？如果你想横屏做长平台（红果/长视频），分镜要重排。</p></div></div>
+  </div>
+</section>
+
+<section>
+  <div class="sec-head">
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+    <h2>下一步</h2>
+  </div>
+  <div class="card">
+    <div style="display:grid;gap:12px">
+      <div><b style="color:var(--primary)">B</b> · 写第 2-5 集完整逐字稿 + 分集大纲（做完 5 集就能拿去测数据）</div>
+      <div><b style="color:var(--primary)">C</b> · 做 85 秒动态分镜预演（animatic），带 M-4 动机音与字幕卡，先看节奏对不对</div>
+      <div><b style="color:var(--primary)">D</b> · 出 60 集完整大纲</div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>《听见》· 样片设计稿 v1 · 2026-10-24</span>
+  <span>创作设计稿，非市场报告。标注"待核实"项需恢复检索后复核。</span>
+</footer>
+
+</div>
+
+<script>
+(function(){
+  var rows = Array.prototype.slice.call(document.querySelectorAll('#shotTable tbody tr'));
+  var btns = Array.prototype.slice.call(document.querySelectorAll('[data-filter]'));
+  var count = document.getElementById('rowCount');
+  var table = document.getElementById('shotTable');
+
+  function apply(filter){
+    var shown = 0;
+    rows.forEach(function(tr){
+      var ok = (filter === 'all') || (tr.getAttribute('data-cat') === filter);
+      tr.style.display = ok ? '' : 'none';
+      if(ok) shown++;
+    });
+    btns.forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-filter') === filter); });
+    count.textContent = shown + ' 镜 / 85 秒';
+  }
+  btns.forEach(function(b){
+    b.addEventListener('click', function(){ apply(b.getAttribute('data-filter')); });
+  });
+
+  var toggle = document.getElementById('toggleCol');
+  var hidden = false;
+  toggle.addEventListener('click', function(){
+    hidden = !hidden;
+    table.classList.toggle('hide-heart', hidden);
+    toggle.textContent = hidden ? '揭开心声列' : '蒙住心声列';
+    toggle.classList.toggle('on', hidden);
+  });
+})();
+</script>
+</body>
+</html>

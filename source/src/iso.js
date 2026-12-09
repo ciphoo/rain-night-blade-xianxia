@@ -1,0 +1,58 @@
+import * as THREE from 'three';
+
+// ============================================================
+// 等轴相机（斜 45°、俯角 48°）+ 屏幕方向 → 世界方向 + 输入状态
+// 屏幕上方 = 东北，屏幕右方 = 东南；X 东、Z 南、Y 上
+// ============================================================
+const R = Math.SQRT1_2;
+export const RIGHT = { x: R, z: R }, FWD = { x: R, z: -R };
+export const PITCH = 48 * Math.PI / 180;
+
+export class IsoCam {
+  constructor(camera) {
+    this.cam = camera; this.fx = 0; this.fz = 0; this.dist = 30; this.zoom = 1; this.zoomT = 1; this.shake = 0; this.kickX = 0; this.kickZ = 0; this.t = 0;
+  }
+  resize(aspect) {
+    this.cam.aspect = aspect;
+    this.dist = aspect < 0.75 ? 48 : aspect < 1.2 ? 32 : 23;
+    this.cam.fov = 30; this.cam.near = 2; this.cam.far = 420; this.cam.updateProjectionMatrix();
+  }
+  follow(x, z, dt, snap) {
+    const k = snap ? 1 : 1 - Math.exp(-5.5 * dt);
+    this.fx += (x - this.fx) * k; this.fz += (z - this.fz) * k;
+  }
+  kick(x, z, k) { this.kickX += x * k; this.kickZ += z * k; }
+  apply(dt) {
+    this.t += dt;
+    this.shake = Math.max(0, this.shake - dt * 2.6);
+    this.zoom += (this.zoomT - this.zoom) * (1 - Math.exp(-3 * dt));
+    const d = this.dist * this.zoom, c = Math.cos(PITCH), s = Math.sin(PITCH), t = this.t;
+    const sk = this.shake * this.shake;
+    const ox = (Math.sin(t * 71) + Math.sin(t * 113)) * 0.16 * sk + this.kickX, oz = (Math.cos(t * 83) + Math.sin(t * 97)) * 0.16 * sk + this.kickZ;
+    const kk = Math.exp(-14 * dt); this.kickX *= kk; this.kickZ *= kk;
+    const tx = this.fx + ox, tz = this.fz + oz;
+    this.cam.position.set(tx - FWD.x * c * d, s * d, tz - FWD.z * c * d);
+    this.cam.lookAt(tx, 0.9, tz);
+    this.cam.updateMatrixWorld();
+  }
+}
+
+/* 输入状态：键盘 / 浮动摇杆合成方向；斩是「按住」，闪 / 搜 / 药是「按一下」 */
+export class Input {
+  constructor() {
+    this.ix = 0; this.iy = 0; this.atk = false; this.dash = false; this.search = false; this.heal = false;
+    this.keys = {}; this.stick = { on: false, id: -1, x0: 0, y0: 0, dx: 0, dy: 0 };
+    this.mouse = { x: 0, y: 0, down: false, moved: -9 }; this.touch = false; this.t = 0;
+  }
+  frame(dt) {
+    this.t += dt;
+    const k = this.keys; let x = 0, y = 0;
+    if (k.KeyA || k.ArrowLeft) x -= 1; if (k.KeyD || k.ArrowRight) x += 1;
+    if (k.KeyW || k.ArrowUp) y += 1; if (k.KeyS || k.ArrowDown) y -= 1;
+    if (this.stick.on) { x = this.stick.dx; y = -this.stick.dy; }
+    const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
+    this.ix = x; this.iy = y;
+  }
+  // 鼠标按住出刀时按鼠标指向，否则自动瞄准最近的敌人
+  get aim() { return this.mouse.down && this.t - this.mouse.moved < 2; }
+}

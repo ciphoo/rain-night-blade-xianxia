@@ -1,0 +1,60 @@
+{
+ "requests": [
+  {
+   "text": "赵客缦胡缨，吴钩霜雪明。",
+   "voice_id": "Chinese (Mandarin)_Male_Announcer",
+   "speed": 0.82,
+   "pitch": -2,
+   "emotion": "neutral",
+   "output_file": "vo_p1"
+  },
+  {
+   "text": "银鞍照白马，飒沓如流星。",
+   "voice_id": "Chinese (Mandarin)_Male_Announcer",
+   "speed": 0.82,
+   "pitch": -2,
+   "emotion": "neutral",
+   "output_file": "vo_p2"
+  },
+  {
+   "text": "十步杀一人，千里不留行。",
+   "voice_id": "Chinese (Mandarin)_Male_Announcer",
+   "speed": 0.82,
+   "pitch": -2,
+   "emotion": "neutral",
+   "output_file": "vo_p3"
+  },
+  {
+   "text": "三杯吐然诺，五岳倒为轻。",
+   "voice_id": "Chinese (Mandarin)_Male_Announcer",
+   "speed": 0.82,
+   "pitch": -2,
+   "emotion": "neutral",
+   "output_file": "vo_p4"
+  },
+  {
+   "text": "纵死侠骨香，不惭世上英。",
+   "voice_id": "Chinese (Mandarin)_Male_Announcer",
+   "speed": 0.82,
+   "pitch": -2,
+   "emotion": "neutral",
+   "output_file": "vo_p5"
+  },
+  {
+   "text": "事了拂衣去，深藏身与名。",
+   "voice_id": "Chinese (Mandarin)_Male_Announcer",
+   "speed": 0.8,
+   "pitch": -2,
+   "emotion": "neutral",
+   "output_file": "vo_p6"
+  },
+  {
+   "text": "雨夜，竹林。刀客独行。",
+   "voice_id": "Chinese (Mandarin)_Male_Announcer",
+   "speed": 0.8,
+   "pitch": -3,
+   "emotion": "neutral",
+   "output_file": "vo_open"
+  }
+ ]
+}

@@ -1,0 +1,32 @@
+{
+ "requests": [
+  {
+   "prompt": "武侠动作游戏战斗配乐，纯器乐，无人声。快节奏，中国大鼓、琵琶扫弦、竹笛、古筝，紧张激烈，雨夜江湖，刀光剑影，120 BPM",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "battle"
+  },
+  {
+   "prompt": "武侠游戏头目战配乐，纯器乐，无人声。史诗感，大鼓重击、古琴、唢呐、弦乐铺底，压迫感，肃杀，140 BPM",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "boss"
+  },
+  {
+   "prompt": "古琴独奏，悠远空灵，雨夜竹林，江湖意境，纯器乐，无人声，慢板，留白",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "calm"
+  },
+  {
+   "prompt": "武侠游戏结局配乐，纯器乐，无人声。温暖释然，雨过天晴，古筝与竹笛，弦乐铺底，江湖远去",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "ending"
+  }
+ ]
+}

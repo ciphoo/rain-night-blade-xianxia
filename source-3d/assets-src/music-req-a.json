@@ -1,0 +1,44 @@
+{
+ "requests": [
+  {
+   "prompt": "武侠动作游戏战斗配乐，纯器乐，无人声。竹笛主旋律，琵琶扫弦，中国大鼓与板鼓，节奏由慢到快层层推进，雨夜竹林，刀光剑影，电影感，130 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Build]\n[Inst]\n[Climax]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_battle1"
+  },
+  {
+   "prompt": "武侠战斗配乐，纯器乐，无人声。古筝轮指与快板，大鼓重击，弦乐顿弓，紧张激烈，江湖厮杀，135 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Build]\n[Inst]\n[Climax]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_battle2"
+  },
+  {
+   "prompt": "武侠战斗配乐，纯器乐，无人声。唢呐与竹笛对奏，大鼓、铙钹，肃杀，山雨欲来，140 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Build]\n[Inst]\n[Climax]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_battle3"
+  },
+  {
+   "prompt": "史诗头目战配乐，纯器乐，无人声。低沉大鼓，唢呐，铜管与弦乐，压迫感，黑暗，狂暴，150 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Build]\n[Inst]\n[Climax]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_boss"
+  },
+  {
+   "prompt": "古琴与洞箫独奏，悠远空灵，雨夜竹林，江湖意境，纯器乐，无人声，慢板，留白",
+   "lyrics": "[Intro]\n[Inst]\n[Interlude]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_calm"
+  }
+ ]
+}

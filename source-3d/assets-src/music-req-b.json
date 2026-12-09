@@ -1,0 +1,44 @@
+{
+ "requests": [
+  {
+   "prompt": "武侠游戏结局配乐，纯器乐，无人声。雨过天晴，朝阳升起，古筝与竹笛，温暖弦乐，释然，江湖远去",
+   "lyrics": "[Intro]\n[Inst]\n[Build]\n[Inst]\n[Climax]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_ending"
+  },
+  {
+   "prompt": "武侠游戏主题曲，纯器乐，无人声。洞箫开场，古琴与古筝，苍茫大气，孤寂侠客，电影感",
+   "lyrics": "[Intro]\n[Inst]\n[Build]\n[Inst]\n[Climax]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_title"
+  },
+  {
+   "prompt": "武侠幕间配乐，纯器乐，无人声。琵琶独奏，轻快略带紧张，江湖夜行，雨声",
+   "lyrics": "[Intro]\n[Inst]\n[Interlude]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_interlude"
+  },
+  {
+   "prompt": "武侠游戏终章配乐，纯器乐，无人声。大鼓、古筝、弦乐齐奏，悲壮激昂，孤身破寨，160 BPM",
+   "lyrics": "[Intro]\n[Inst]\n[Build]\n[Inst]\n[Climax]\n[Inst]\n[Outro]",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_finale"
+  },
+  {
+   "prompt": "武侠江湖主题曲，男声独唱，苍凉豪迈，古筝与洞箫伴奏，大鼓，江湖夜雨，刀客孤行，电影片尾曲",
+   "lyrics": "[Intro]\n[Verse]\n雨打竹林夜未央\n斗笠遮面刀似霜\n一骑独行三百里\n不问前路问苍茫\n[Chorus]\n十步杀一人 千里不留行\n刀光过处 落叶皆无声\n[Verse]\n黑风寨前灯火长\n血染石阶月如霜\n收刀入鞘天欲晓\n雨歇山青人已往\n[Outro]\n事了拂衣去 深藏身与名",
+   "bitrate": 128000,
+   "format": "mp3",
+   "sample_rate": 44100,
+   "output_file": "m_song"
+  }
+ ]
+}
