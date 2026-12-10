@@ -343,7 +343,7 @@ export class Gfx {
     this.glows = new Billboards(700, true, 2.2); this.scene.add(this.glows.mesh);
     this.mist = new Billboards(60, false, 1.4); this.scene.add(this.mist.mesh);
     this.lights = new LightPool(this.scene, 5);
-    this.q = 2; this.qAuto = true; this._ft = 16; this._qCool = 0;
+    this.q = 2; this.qAuto = true; this._ft = 16; this._qCool = 0; this._qGood = 0; this._qTrial = -1; this._qTrialBad = 0; this._qBack = 15; this._qBackT = 0;
     this.composer = null; this.final = null; this.bloom = null;
     this.time = 0; this.flash = 0; this.rainK = 1; this.hurt = 0; this.slow = 0; this.radial = 0; this.whiteFlash = 0;
     this.impact = 0; this.fade = 0; this.aoK = 1.0; this.rayK = 0.3; this.focusDist = 8; this.focusRange = 7; this.dofMax = 5;
@@ -354,7 +354,10 @@ export class Gfx {
   }
   _buildComposer() {
     const q = QUALITY[this.q], r = this.renderer;
-    if (this.composer) { this.composer.dispose(); if (this.scenePass) this.scenePass.rt.dispose(); }
+    if (this.composer) {
+      for (const p of this.composer.passes) if (p.dispose) p.dispose();   // 泛光等通道自带 render target，只 dispose composer 的话每次切档都会漏贴图
+      this.composer.dispose(); if (this.scenePass) this.scenePass.rt.dispose();
+    }
     const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
     const c = this.composer = new EffectComposer(r, rt);
     this.scenePass = new ScenePass(this.scene, this.camera, q.msaa); c.addPass(this.scenePass);
@@ -380,7 +383,30 @@ export class Gfx {
     this.resize();
   }
   setGrade(sat, con, tint, gain) { this.grade.sat = sat; this.grade.con = con; this.grade.tint = tint; this.grade.gain = gain; }
-  setQuality(i, auto) { if (i === this.q) return; this.q = i; this.qAuto = auto !== false; this._buildComposer(); }
+  /* auto 省略或 true = 自动档；false = 玩家手动固定。同一档只切换自动 / 手动，不重建后期链 */
+  setQuality(i, auto) {
+    const a = auto !== false;
+    if (i === this.q) { this.qAuto = a; if (a) { this._qBack = 15; this._qBackT = 0; this._qGood = 0; this._qTrial = -1; } return; }
+    this.q = i; this.qAuto = a; this._qCool = 3; this._qGood = 0; this._qTrial = -1; this._ft = 18;
+    this._buildComposer();
+  }
+  /* 自动画质（只看帧时间，阈值按 60Hz 及以上屏幕定；48/50Hz 屏幕不会自动升档，可在营帐里手动选）。
+     降档：帧时间持续 ≥30ms（低于约 33 帧）。
+     升档：帧时间稳定 <19ms 满 5 秒试升一档；升档后观察 40 秒，撑不住（≥21ms 持续 3 秒）就退回去，并把下次升档的冷却翻倍（30→60→…最多 600 秒），不来回抖 */
+  _autoQuality(dt) {
+    this._ft += (dt * 1000 - this._ft) * 0.04; this._qCool -= dt; this._qBackT -= dt;
+    if (this._qTrial >= 0) {
+      this._qTrial += dt; this._qTrialBad = this._ft >= 21 ? this._qTrialBad + dt : 0;
+      if (this._qTrialBad >= 3) { this._qBack = Math.min(600, this._qBack * 2); this._qBackT = this._qBack; if (this.q > 0) this.setQuality(this.q - 1, true); else this._qTrial = -1; }
+      else if (this._qTrial >= 40) { this._qTrial = -1; this._qBack = 15; }
+      return;
+    }
+    if (this._ft >= 30) { this._qGood = 0; if (this._qCool <= 0 && this.q > 0) this.setQuality(this.q - 1, true); }
+    else if (this._ft < 19) {
+      this._qGood += dt;
+      if (this._qGood >= 5 && this.q < 2 && this._qCool <= 0 && this._qBackT <= 0) { this.setQuality(this.q + 1, true); this._qTrial = 0; this._qTrialBad = 0; this._qCool = 10; }
+    } else this._qGood = 0;
+  }
   resize() {
     const q = QUALITY[this.q], w = window.innerWidth, h = window.innerHeight;
     const pr = Math.min(window.devicePixelRatio || 1, q.pr);
@@ -434,11 +460,8 @@ export class Gfx {
     this.ground.render(this.renderer, this.scene, this.camera);
     this.composer.render(dt);
     sm.autoUpdate = true;
-    /* 自动画质：持续掉帧就降档 */
-    if (this.qAuto && dt > 0) {
-      this._ft += (dt * 1000 - this._ft) * 0.04; this._qCool -= dt;
-      if (this._qCool <= 0 && this._ft > 30 && this.q > 0) { this.setQuality(this.q - 1, true); this._qCool = 3; this._ft = 18; }
-    }
+    /* 自动画质：持续掉帧就降档，稳定流畅就试着升档（见 _autoQuality） */
+    if (this.qAuto && dt > 0) this._autoQuality(dt);
   }
 }
 Gfx.prototype.moonBase = 1.5;

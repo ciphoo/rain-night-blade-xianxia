@@ -156,7 +156,7 @@ export class Game {
   }
   sellValuables() {
     const m = this.meta; let n = 0, v = 0;
-    for (const where of ['stash', 'bag']) m[where] = m[where].filter((id) => { if (ITEMS[id].c !== 'val') return true; n++; v += sellPrice(m, id); return false; });
+    for (const where of ['stash', 'bag']) m[where] = m[where].filter((id) => { const d = ITEMS[id]; if (!d || d.c !== 'val') return true; n++; v += sellPrice(m, id); return false; });
     m.silver += v; saveMeta(m);
     return { n, v };
   }
@@ -168,7 +168,7 @@ export class Game {
     this.diff = DIFF.find((d) => d.id === id) || DIFF[1];
     this.stats = statsOf(m); this.bag = bagOf(m);
     this._clearRaid();
-    this.containers = w.containers.map((c) => ({ kind: c.kind, x: c.x, z: c.z, lock: c.lock, mesh: c.mesh, loot: c.lock ? [] : rollLoot(c.kind, this.diff.loot), left: [], done: false, isCorpse: false }));
+    this.containers = w.containers.map((c) => ({ kind: c.kind, x: c.x, z: c.z, lock: c.lock, mesh: c.mesh, loot: c.lock ? [] : rollLoot(c.kind, this.diff.loot), left: [], done: false, counted: false, isCorpse: false }));
     for (const s of w.spawns) this._spawn(s.kind, s.x, s.z, s.route, s.yaw);
     for (let i = 0; i < this.diff.extra; i++) { const s = w.extra[i]; this._spawn(s.kind, s.x, s.z, s.route, s.yaw); }
     const h = this.hero, st = this.stats;
@@ -176,21 +176,22 @@ export class Game {
     h.dashCd = 0; h.inv = 0; h.kx = h.kz = 0; h.search = null; h.haste = 0; h.fl = 0; h.calm = 9; h.overT = 0;
     h.P.clearOver(0); h.P.play('Sword_Idle', { fade: 0, restart: true }); h.trail.cut();
     this.timeLeft = this.diff.time; this.raidT = 0; this.warned = false; this.reinf = false; this.stop = 0; this.slow = 0;
+    this.exHit = 0; this._needHint = false;
     this.got = []; this.stat = { kills: 0, looted: 0, value: 0, hurt: 0 };
     this.state = 'raid'; this.stateT = 0; this.result = null; this.resultShown = false;
     this.cam.follow(h.x, h.z, 0, true);
     this._dawn(0); this.world.secretOpen = false;
     this.audio.music('m_act0'); this.audio.setRain(1);
     this.ui.showRaid(); this.ui.banner('夜探黑风寨'); this.ui.zone(this.zone()); this.ui.bagDirty = true;
-    const coarse = this.input.touch || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || (navigator.maxTouchPoints || 0) > 0;
-    this.ui.hint(coarse ? '左半屏拖动走位 · 按住「斩」自动出刀 · 红圈用「闪」躲' : 'WASD 走位 · 按住 J / 鼠标左键出刀 · 空格闪避 · E 搜刮', 8);
+    this.ui.hint(this.ui.raidHint(), 8);
   }
   _end(out, why) {
     if (this.state !== 'raid') return;
     const m = this.meta, h = this.hero;
     this.state = out ? 'out' : 'dead'; this.stateT = 0; this.resultShown = false;
     const lost = this.bag.items.map((i) => i.id);
-    if (out) { flushBag(m, this.bag); m.st.out++; this.audio.music('m_ending'); this.audio.sfx('clear'); this.ui.banner('全身而退'); }
+    let usedToken = false;
+    if (out) { usedToken = !!this.bag.take('token'); flushBag(m, this.bag); m.st.out++; this.audio.music('m_ending'); this.audio.sfx('clear'); this.ui.banner('全身而退'); }   // 寨主令用掉：不带出局
     else {
       m.bag = []; m.equip = { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }; m.st.dead++;
       this.bag = new Bag(6, m.bagRows);
@@ -199,7 +200,7 @@ export class Game {
     }
     m.st.raids++; m.st.kills += this.stat.kills; m.st.best = Math.max(m.st.best, out ? this.stat.value : 0);
     saveMeta(m);
-    this.result = { out, why: why || '', value: this.stat.value, kills: this.stat.kills, looted: this.stat.looted, time: this.raidT, got: this.got.slice(), lost: out ? [] : lost };
+    this.result = { out, why: why || '', value: this.stat.value, kills: this.stat.kills, looted: this.stat.looted, time: this.raidT, got: usedToken ? this.got.filter((id) => id !== 'token') : this.got.slice(), lost: out ? [] : lost, usedToken };
     for (const e of this.enemies) if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
     this.ui.bagDirty = true;
   }
@@ -473,7 +474,8 @@ export class Game {
     } else {
       // 轻击连中两刀：不再硬直，下一帧直接霸体反扑（逼玩家「砍两刀就闪」）
       e.hitN = this.time - (e.lastHitT || -9) < 1.4 ? e.hitN + 1 : 1; e.lastHitT = this.time;
-      if (e.hitN >= 2 && e.state === 'chase') { e.hitN = 0; e.forceAtk = true; return true; }
+      // 原来的条件是 e.state === 'chase'，永远不成立：第一刀就把状态改成了 hurt，第二刀时已经不是 chase
+      if (e.hitN >= 2) { e.hitN = 0; e.forceAtk = true; e.state = 'chase'; e.stateT = 0; return true; }
       e.state = 'hurt'; e.stateT = 0; e.cd = Math.max(e.cd, 0.5);
       e.P.play((e.hitN & 1) ? 'Hit_Head' : 'Hit_Chest', { loop: false, fade: 0.04 });
     }
@@ -489,7 +491,8 @@ export class Game {
     e.kx = nx * (heavy ? 10 : 5); e.kz = nz * (heavy ? 10 : 5);
     this.stains.add(e.x, e.z, rnd(0.8, 1.2), 26);
     // 尸首可以搜
-    e.corpse = { kind: e.kind === 'boss' ? 'boss' : 'corpse', x: e.x, z: e.z, lock: false, mesh: null, loot: rollLoot(e.kind === 'boss' ? 'boss' : 'corpse', this.diff.loot), left: [], done: false, isCorpse: true };
+    e.corpse = { kind: e.kind === 'boss' ? 'boss' : 'corpse', x: e.x, z: e.z, lock: false, mesh: null, loot: rollLoot(e.kind === 'boss' ? 'boss' : 'corpse', this.diff.loot), left: [], done: false, counted: false, isCorpse: true };
+    if (e.kind === 'boss') e.corpse.loot.unshift('token');   // 寨主令必掉：掉落表的概率会被 0.96 截断，抽不到就白杀
     this.containers.push(e.corpse);
     if (e.kind === 'boss') {
       this.slow = 1.1; this.ui.banner('寨主伏诛'); this.audio.sfx('drum'); this.audio.music('m_act0');
@@ -507,6 +510,7 @@ export class Game {
     if (h.state === 'dead' || this.state !== 'raid' || h.inv > 0) return;
     dmg = Math.max(1, Math.round(dmg * this.diff.dmg * (1 - this.stats.red)));
     h.hp -= dmg; this.stat.hurt += dmg; h.calm = 0;
+    if (this.exT > 0) this.exHit = 0.6;   // 撤离读条被打：0.6 秒内不再推进，并且往回掉
     this.gfx.hurt = 1; this.cam.shake = Math.max(this.cam.shake, 0.6); this.stop = Math.max(this.stop, 0.06);
     const dx = h.x - sx, dz = h.z - sz, d = Math.hypot(dx, dz) || 1;
     h.kx = dx / d * 7; h.kz = dz / d * 7;
@@ -890,10 +894,11 @@ export class Game {
     const got = [], full = [];
     for (const id of c.loot.concat(c.left)) { if (this.bag.add(id)) { got.push(id); this.stat.value += ITEMS[id].v; this.got.push(id); } else full.push(id); }
     c.loot = []; c.left = full; c.done = !full.length;
-    if (!c.isCorpse) this.world.openContainer(c);
+    if (!c.isCorpse && c.done) this.world.openContainer(c);   // 还有货没拿走时不能换成「已搜空」的样子
     got.forEach((id, i) => this.ui.float('+ ' + ITEMS[id].n, c.x, 1.5 + i * 0.42, c.z, 'loot r' + ITEMS[id].r));
-    if (full.length) { this.ui.banner('行囊已满'); this.audio.sfx('block'); } else this.audio.sfx('pickup');
-    this.stat.looted++; this.ui.bagDirty = true; this.fx.beam(c.x, 0.2, c.z, 0.9, 3.2, [1.0, 0.85, 0.5], 0.5, 0.4);
+    if (full.length) { this.ui.banner('行囊已满'); this.ui.float('还剩 ' + full.length + ' 件', c.x, 2.0 + got.length * 0.42, c.z, 'loot r0'); this.audio.sfx('block'); } else this.audio.sfx('pickup');
+    if (got.length && !c.counted) { c.counted = true; this.stat.looted++; }   // 一处只记一次：行囊满了反复翻不会把「搜刮处数」刷上去
+    this.ui.bagDirty = true; this.fx.beam(c.x, 0.2, c.z, 0.9, 3.2, [1.0, 0.85, 0.5], 0.5, 0.4);
     h.calm = Math.min(h.calm, 3);
   }
   healCount() { let n = 0; for (const it of this.bag.items) { const d = ITEMS[it.id]; if (d.c === 'use' && d.use !== 'haste') n++; } return n; }
@@ -938,7 +943,8 @@ export class Game {
       m.equip[d.c] = it.id;
     }
     this.stats = statsOf(m); const h = this.hero, oldMax = h.maxHp; h.maxHp = this.stats.maxHp; if (h.maxHp > oldMax) h.hp += h.maxHp - oldMax; h.hp = Math.min(h.hp, h.maxHp);
-    saveMeta(m); this.audio.sfx('sheath'); this.ui.bagDirty = true;
+    // 局内换装只改内存，不落盘：刷新页面装备就回到开局时的样子，撤离 / 身死结算时由 _end 统一写档
+    this.audio.sfx('sheath'); this.ui.bagDirty = true;
     return true;
   }
 
@@ -947,9 +953,14 @@ export class Game {
     const h = this.hero; let cur = null;
     for (const x of this.world.extracts) if (Math.hypot(h.x - x.x, h.z - x.z) < x.r) cur = x;
     this.ex = cur;
+    if (this.exHit > 0) this.exHit = Math.max(0, this.exHit - dt);
+    const locked = !!cur && this.state === 'raid' && h.state !== 'dead' && !!cur.need && !this.bag.has(cur.need);
+    if (locked && !this._needHint) this.ui.hint('密道要寨主令才开', 1.2);   // 只在刚站进来 / 刚知道没令时提示一次，不每帧刷
+    this._needHint = locked;
     if (!cur || this.state !== 'raid' || h.state === 'dead') { this.exT = Math.max(0, this.exT - dt * 2); return; }
-    if (cur.need && !this.bag.has(cur.need)) { this.exT = 0; this.ui.hint('密道要寨主令才开', 1.2); return; }
+    if (locked) { this.exT = 0; return; }
     if (h.state === 'dash') return;
+    if (this.exHit > 0) { this.exT = Math.max(0, this.exT - dt * 0.5); return; }   // 刚挨了一下：读条回退
     this.exT += dt / 3.2;
     if (this.exT >= 1) { this.exT = 0; this._end(true); }
   }

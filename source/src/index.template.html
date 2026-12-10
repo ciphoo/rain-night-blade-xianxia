@@ -18,7 +18,7 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 
 /* ---------- HUD ---------- */
 #hud{position:absolute;inset:0}
-#top{position:absolute;left:0;top:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 14px 0 14px;display:flex;align-items:center;gap:10px}
+#top{position:absolute;left:0;top:0;right:0;padding:calc(10px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left));display:flex;align-items:center;gap:10px}
 .lab{font-size:13px;letter-spacing:3px;color:#b9b09c;text-shadow:0 1px 3px #000}
 #hpBar{width:min(30vw,190px);height:12px;border:1px solid rgba(232,201,138,.6);background:rgba(0,0,0,.55);transform:skewX(-18deg);overflow:hidden}
 #hpBar i{display:block;height:100%;width:100%;background:linear-gradient(#ff6a55,#b3161e);transition:width .15s}
@@ -30,9 +30,9 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 #zone{position:absolute;left:50%;top:calc(66px + env(safe-area-inset-top));transform:translateX(-50%);font-size:15px;letter-spacing:.6em;margin-left:.3em;color:#cfc6b0;text-shadow:0 1px 4px #000;opacity:0;white-space:nowrap}
 #zone.show{animation:zone 3s ease forwards}
 @keyframes zone{0%{opacity:0}12%{opacity:1}75%{opacity:1}100%{opacity:0}}
-#bagInfo{position:absolute;left:14px;top:calc(34px + env(safe-area-inset-top));font-size:13px;letter-spacing:1px;color:#e8dcc0;text-shadow:0 1px 3px #000;line-height:1.6}
+#bagInfo{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(34px + env(safe-area-inset-top));font-size:13px;letter-spacing:1px;color:#e8dcc0;text-shadow:0 1px 3px #000;line-height:1.6}
 #bagInfo b{color:var(--gold);font-weight:400}
-#mini{position:absolute;right:12px;top:calc(10px + env(safe-area-inset-top));width:132px;height:132px;opacity:.94}
+#mini{position:absolute;right:calc(12px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));width:132px;height:132px;opacity:.94}
 #pause{position:absolute;right:calc(152px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));width:32px;height:32px;border:1px solid rgba(255,255,255,.3);background:rgba(8,12,20,.5);font-size:13px;line-height:1;padding:0}
 #prog{position:absolute;left:50%;bottom:calc(27vh + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(60vw,300px);text-align:center}
 #progLab{font-size:14px;letter-spacing:4px;color:#f0e8d4;text-shadow:0 1px 4px #000;margin-bottom:6px}
@@ -85,7 +85,7 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 
 /* ---------- 营地 ---------- */
 #camp{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;background:rgba(5,7,13,.5)}
-.campBox{width:min(100vw,760px);height:100%;display:flex;flex-direction:column;background:linear-gradient(rgba(14,19,29,.95),rgba(7,10,16,.97));border-left:1px solid rgba(232,201,138,.25);border-right:1px solid rgba(232,201,138,.25);box-sizing:border-box}
+.campBox{width:min(100vw,760px);height:100%;display:flex;flex-direction:column;background:linear-gradient(rgba(14,19,29,.95),rgba(7,10,16,.97));border-left:1px solid rgba(232,201,138,.25);border-right:1px solid rgba(232,201,138,.25);box-sizing:border-box;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 .campHead{display:flex;align-items:baseline;justify-content:space-between;padding:calc(14px + env(safe-area-inset-top)) 18px 8px}
 .ct{font-size:26px;font-weight:900;letter-spacing:.3em;color:#f6f1e4}
 .cs{font-size:12px;color:#b9b09c;letter-spacing:1px;text-align:right;line-height:1.6}
@@ -132,6 +132,10 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 .pips{letter-spacing:2px;color:var(--gold)}
 .mini{font-size:12px;padding:4px 10px}
 .mini.danger{border-color:#c8102e;color:#e88090}
+.savenote{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:8px 10px;font-size:12px;line-height:1.7;letter-spacing:1px;color:#f0e8d4;background:rgba(60,48,24,.6);border:1px solid rgba(232,201,138,.5)}
+.qrow{display:flex;gap:6px;flex:none}
+.qrow button{padding:7px 10px}
+.qrow button.on{border-color:var(--gold);color:#f6f1e4;background:rgba(60,48,24,.75)}
 
 /* ---------- 结算 / 暂停 ---------- */
 #result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;background:rgba(5,7,13,.74)}
@@ -150,7 +154,9 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 #pauseBox .warn{font-size:12px;color:#a8a090;margin-top:12px;letter-spacing:1px}
 
 /* ---------- 行囊（局内） ---------- */
-#bagPanel{position:absolute;right:0;top:0;bottom:0;width:min(88vw,380px);padding:calc(12px + env(safe-area-inset-top)) 14px 14px;background:linear-gradient(rgba(12,16,26,.94),rgba(6,9,15,.96));border-left:1px solid rgba(232,201,138,.35);pointer-events:auto;overflow-y:auto;box-sizing:border-box;touch-action:pan-y}
+#bagPanel{position:absolute;right:0;top:0;bottom:0;width:min(88vw,380px);padding:calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) 14px calc(14px + env(safe-area-inset-left));background:linear-gradient(rgba(12,16,26,.94),rgba(6,9,15,.96));border-left:1px solid rgba(232,201,138,.35);pointer-events:auto;overflow-y:auto;box-sizing:border-box;touch-action:pan-y}
+/* 触屏：面板挪到左边，把右下角的 囊/药/搜/闪/斩 让出来（原本正好盖住它们）；气血条留在面板上方 */
+#ui.touchui #bagPanel{left:0;right:auto;top:calc(34px + env(safe-area-inset-top));width:min(88vw,380px,46vw);padding-top:10px;border-left:0;border-right:1px solid rgba(232,201,138,.35)}
 .bpHead{display:flex;justify-content:space-between;align-items:center;font-size:14px;letter-spacing:.08em;color:#e8dcc0;margin-bottom:10px}
 .bpHead button{width:34px;height:34px;background:none;border:1px solid rgba(255,255,255,.3);font-size:20px;line-height:1;padding:0}
 .bpSel{margin-top:12px;padding:10px;background:rgba(10,14,22,.88);border:1px solid var(--rc,#888)}
@@ -160,6 +166,9 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 .ba button{flex:1;padding:8px 0;background:rgba(30,38,54,.9);border:1px solid rgba(232,201,138,.6);font-size:15px;letter-spacing:.2em}
 .bpTip{margin-top:12px;font-size:12px;color:#8a8272;text-align:center;line-height:1.7}
 #fade{position:absolute;inset:0;background:#05070d;opacity:0;transition:opacity .45s;pointer-events:none}
+/* ---------- 竖屏遮罩 ---------- */
+#rotate{position:absolute;inset:0;z-index:9;display:flex;align-items:center;justify-content:center;background:#05070d;pointer-events:auto;text-align:center}
+#rotate b{font-size:clamp(22px,7vw,34px);font-weight:900;letter-spacing:.3em;margin-left:.3em;color:#f6f1e4}
 </style>
 </head>
 <body>
@@ -194,7 +203,8 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
   </div>
   <div id="camp" class="hide"></div>
   <div id="result" class="hide"></div>
-  <div id="pauseBox" class="hide"><div class="big">暂停</div><button id="pGo" data-act="resume">继续</button><button id="pMute" data-act="mute">静音</button><button data-act="abandon">弃刀而逃</button><div class="warn">弃刀而逃视同身死：行囊与装备全丢</div></div>
+  <div id="pauseBox" class="hide"><div class="big">暂停</div><button id="pGo" data-act="resume">继续</button><button id="pMute" data-act="mute">静音</button><button id="pAbandon" data-act="abandon">弃刀而逃</button><div class="warn" id="pWarn">弃刀而逃视同身死：行囊与装备全丢</div></div>
+  <div id="rotate" class="hide"><b>请把手机横过来</b></div>
   <div id="fade"></div>
 </div>
 <script><!--__ASSETS__--></script>

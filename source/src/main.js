@@ -15,6 +15,9 @@ const cam = new IsoCam(gfx.camera);
 const rz = gfx.resize.bind(gfx);
 gfx.resize = () => { rz(); cam.resize(window.innerWidth / window.innerHeight); };
 gfx.resize();
+/* 画质：营帐页选的档位记在 localStorage，下次打开直接生效（没选过就是自动） */
+const QKEY = 'rainblade25d.q';
+try { const k = localStorage.getItem(QKEY); if (k === '0' || k === '1' || k === '2') gfx.setQuality(+k, false); } catch (e) { /* 读不了就按自动 */ }
 const world = new World(gfx);
 const fx = new FX(gfx);
 const ui = new UI(gfx);
@@ -39,6 +42,7 @@ ui.on = {
   camp: () => { wake(); game.toCamp(); },
   click: () => audio.sfx('click'),
   mute: () => { audio.setMuted(!audio.muted); return audio.muted; },
+  quality: (k) => { const auto = k === 'auto'; gfx.setQuality(auto ? gfx.q : +k, auto); try { localStorage.setItem(QKEY, auto ? 'auto' : String(gfx.q)); } catch (e) { /* 存不了就算了 */ } },
   pause: (p) => { paused = p === undefined ? !paused : p; ui.setPause(paused); last = -1; }
 };
 audio.music('m_title');

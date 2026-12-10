@@ -42,7 +42,7 @@ export const LOOT = {
   chest: [['ingot', 0.75], ['jade', 0.45], ['scroll', 0.3], ['pearl', 0.08], ['goose', 0.22], ['ring', 0.1], ['iron', 0.18], ['key', 0.3], ['pill', 0.35], ['c_step', 0.1], ['c_breath', 0.1], ['c_blade', 0.1]],
   vault: [['pearl', 0.65], ['scroll', 0.75], ['ingot', 1.0], ['ingot', 0.8], ['zhanma', 0.4], ['pill', 0.6], ['c_step', 0.3], ['c_breath', 0.3], ['c_blade', 0.3]],
   corpse: [['coin', 0.4], ['silver', 0.12], ['salve', 0.1], ['ration', 0.08], ['key', 0.04]],
-  boss: [['token', 1], ['ingot', 1], ['jade', 0.8], ['scroll', 0.5], ['pill', 0.6]]
+  boss: [['ingot', 1], ['jade', 0.8], ['scroll', 0.5], ['pill', 0.6]]   // 寨主令不在表里：rollLoot 会把概率截到 0.96，抽不到就白杀，改为击杀时必掉（见 game.js _kill）
 };
 export function rollLoot(kind, mul) {
   const out = [];
@@ -59,7 +59,7 @@ export class Bag {
     for (const it of this.items) { if (it === skip) continue; if (x < it.x + it.w && x + w > it.x && y < it.y + it.h && y + h > it.y) return false; }
     return true;
   }
-  find(id) { const d = ITEMS[id], w = d.w || 1, h = d.h || 1; for (let y = 0; y < this.rows; y++) for (let x = 0; x < this.cols; x++) if (this._free(x, y, w, h)) return { x, y }; return null; }
+  find(id) { const d = ITEMS[id]; if (!d) return null; const w = d.w || 1, h = d.h || 1; for (let y = 0; y < this.rows; y++) for (let x = 0; x < this.cols; x++) if (this._free(x, y, w, h)) return { x, y }; return null; }
   add(id) { const p = this.find(id); if (!p) return false; const d = ITEMS[id]; this.items.push({ id, x: p.x, y: p.y, w: d.w || 1, h: d.h || 1 }); return true; }
   removeAt(i) { return this.items.splice(i, 1)[0]; }
   has(id) { return this.items.some((i) => i.id === id); }
@@ -71,22 +71,72 @@ export class Bag {
 
 /* ---------- 营地存档 ---------- */
 const KEY = 'rainblade25d.v1';
+const BAD_KEY = KEY + '.bad';
+export function defaultMeta() {
+  return { v: 1, silver: 0, stash: [], bag: ['salve', 'salve', 'ration', 'ration'], equip: { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }, up: { hp: 0, atk: 0, dash: 0, trade: 0 }, bagRows: 4, st: { raids: 0, out: 0, dead: 0, kills: 0, best: 0 } };
+}
+/* 最近一次读档的结果，营地页据此提示：
+   bad = 整档作废（原始串已备份到 rainblade25d.v1.bad，并回退默认档）；dropped = 就地剔除了几件不认识的物品；tokenSilver = 旧存档里的寨主令折成的银两 */
+export const saveState = { bad: false, backed: false, dropped: 0, tokenSilver: 0, dismissed: false };
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const isLv = (v) => Number.isInteger(v) && v >= 0 && v <= 3;
+const known = (id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(ITEMS, id);
+const isKind = (id, c) => known(id) && ITEMS[id].c === c;
+
+/* 逐字段校验。结构坏了（不是对象 / 版本不符 / 缺 equip·up·st·bag·stash·charm / 类型不对 / 升级等级不是 0–3 的整数）→ 返回 null，整档作废；
+   只是含未知物品 id、bagRows 越界 → 就地修好（剔除、夹到 4–7），进度不丢。正常存档原样返回 */
+function repairMeta(raw) {
+  if (!isObj(raw) || raw.v !== 1 || !isObj(raw.equip) || !isObj(raw.up) || !isObj(raw.st)) return null;
+  if (!Array.isArray(raw.bag) || !Array.isArray(raw.stash) || !Array.isArray(raw.equip.charm)) return null;
+  if (!isNum(raw.silver) || !isNum(raw.bagRows)) return null;
+  for (const k of ['hp', 'atk', 'dash', 'trade']) if (!isLv(raw.up[k])) return null;
+  for (const k of ['raids', 'out', 'dead', 'kills', 'best']) if (!isNum(raw.st[k])) return null;
+  const m = defaultMeta();
+  let dropped = 0;
+  const keep = (id) => { if (known(id)) return true; dropped++; return false; };
+  m.silver = Math.max(0, Math.floor(raw.silver));
+  m.bag = raw.bag.filter(keep);
+  m.stash = raw.stash.filter(keep);
+  m.equip.weapon = isKind(raw.equip.weapon, 'weapon') ? raw.equip.weapon : (dropped++, 'cleaver');
+  m.equip.armor = isKind(raw.equip.armor, 'armor') ? raw.equip.armor : (dropped++, 'cloth');
+  for (let i = 0; i < 2; i++) { const id = raw.equip.charm[i]; if (id === null || id === undefined) continue; if (isKind(id, 'charm')) m.equip.charm[i] = id; else dropped++; }
+  for (const k of ['hp', 'atk', 'dash', 'trade']) m.up[k] = raw.up[k];
+  for (const k of ['raids', 'out', 'dead', 'kills', 'best']) m.st[k] = Math.max(0, Math.floor(raw.st[k]));
+  m.bagRows = Math.min(7, Math.max(4, Math.floor(raw.bagRows)));
+  // 寨主令不再跨局：旧存档里带在身上的，按卖价折成银两
+  let tokenSilver = 0;
+  for (const w of ['bag', 'stash']) { const n = m[w].length; m[w] = m[w].filter((id) => id !== 'token'); tokenSilver += (n - m[w].length) * sellPrice(m, 'token'); }
+  m.silver += tokenSilver;
+  return { m, dropped, tokenSilver };
+}
 export function loadMeta() {
-  let m = null;
-  try { m = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { m = null; }
-  if (!m || m.v !== 1 || !m.equip || !m.up) m = null;
-  if (!m) m = { v: 1, silver: 0, stash: [], bag: ['salve', 'salve', 'ration', 'ration'], equip: { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }, up: { hp: 0, atk: 0, dash: 0, trade: 0 }, bagRows: 4, st: { raids: 0, out: 0, dead: 0, kills: 0, best: 0 } };
-  return m;
+  const S = saveState; S.bad = S.backed = false; S.dropped = 0; S.tokenSilver = 0; S.dismissed = false;
+  let raw = null;
+  try { raw = localStorage.getItem(KEY); } catch (e) { return defaultMeta(); }   // 隐私模式下读不了，当新档
+  if (raw === null) return defaultMeta();
+  let r = null;
+  try { r = repairMeta(JSON.parse(raw)); } catch (e) { r = null; }
+  if (r) {
+    S.dropped = r.dropped; S.tokenSilver = r.tokenSilver;
+    // 就地修好的档也留一份原始串：万一修错了，rainblade25d.v1.bad 里还有没动过的版本
+    if (S.dropped || S.tokenSilver) { try { localStorage.setItem(BAD_KEY, raw); S.backed = true; } catch (e) { /* 备份存不了就算了 */ } }
+    return r.m;
+  }
+  try { localStorage.setItem(BAD_KEY, raw); S.backed = true; } catch (e) { /* 备份存不了就算了 */ }
+  S.bad = true;
+  return defaultMeta();
 }
 export function saveMeta(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* 隐私模式下存不了就算了 */ } }
 export function resetMeta() { try { localStorage.removeItem(KEY); } catch (e) { /* 同上 */ } return loadMeta(); }
 export function bagOf(m) { const b = new Bag(6, m.bagRows); for (const id of m.bag) b.add(id); return b; }
 export function flushBag(m, b) { m.bag = b.items.map((i) => i.id); }
-export function sellPrice(m, id) { return Math.round(ITEMS[id].v * (0.6 + 0.1 * m.up.trade)); }
-export function buyPrice(id) { return Math.round(ITEMS[id].v * 1.5); }
-export function sell(m, id, where) { const a = m[where], i = a.indexOf(id); if (i < 0) return false; a.splice(i, 1); m.silver += sellPrice(m, id); return true; }
-export function sellAll(m) { let n = 0, v = 0; m.stash = m.stash.filter((id) => { if (ITEMS[id].c === 'val') { n++; v += sellPrice(m, id); return false; } return true; }); m.silver += v; return { n, v }; }
+export function sellPrice(m, id) { const d = ITEMS[id]; return d ? Math.round(d.v * (0.6 + 0.1 * m.up.trade)) : 0; }
+export function buyPrice(id) { const d = ITEMS[id]; return d ? Math.round(d.v * 1.5) : 0; }
+export function sell(m, id, where) { const a = m[where], i = a.indexOf(id); if (i < 0 || !known(id)) return false; a.splice(i, 1); m.silver += sellPrice(m, id); return true; }
+export function sellAll(m) { let n = 0, v = 0; m.stash = m.stash.filter((id) => { if (known(id) && ITEMS[id].c === 'val') { n++; v += sellPrice(m, id); return false; } return true; }); m.silver += v; return { n, v }; }
 export function buy(m, id) {
+  if (!known(id)) return false;
   const p = buyPrice(id); if (m.silver < p) return false;
   if (ITEMS[id].c === 'pack') { if (m.bagRows >= 7) return false; m.silver -= p; m.bagRows++; return true; }
   m.stash.push(id); m.silver -= p; return true;
@@ -100,7 +150,7 @@ export const UPG = [
 ];
 export function upgrade(m, id) { const u = UPG.find((k) => k.id === id), lv = m.up[id]; if (!u || lv >= u.cost.length || m.silver < u.cost[lv]) return false; m.silver -= u.cost[lv]; m.up[id]++; return true; }
 export function equip(m, id, from) {
-  const d = ITEMS[id], a = m[from], i = a.indexOf(id); if (i < 0) return false;
+  const d = ITEMS[id], a = m[from], i = a.indexOf(id); if (!d || i < 0) return false;
   const slot = d.c === 'weapon' ? 'weapon' : d.c === 'armor' ? 'armor' : 'charm';
   if (slot === 'charm') { if (m.equip.charm[0] && m.equip.charm[1]) return false; m.equip.charm[m.equip.charm[0] ? 1 : 0] = id; a.splice(i, 1); return true; }
   const old = m.equip[slot]; m.equip[slot] = id; a.splice(i, 1); if (old) a.push(old);
@@ -117,12 +167,13 @@ export function move(m, id, from, to) {
   if (to === 'bag' && !bagOf(m).add(id)) return false;
   a.splice(i, 1); m[to].push(id); return true;
 }
-export function usePack(m, id) { if (ITEMS[id].c !== 'pack') return false; const i = m.stash.indexOf(id); if (i < 0 || m.bagRows >= 7) return false; m.stash.splice(i, 1); m.bagRows++; return true; }
+export function usePack(m, id) { if (!known(id) || ITEMS[id].c !== 'pack') return false; const i = m.stash.indexOf(id); if (i < 0 || m.bagRows >= 7) return false; m.stash.splice(i, 1); m.bagRows++; return true; }
 /* 主角属性（装备 + 营帐 + 秘籍） */
 export function statsOf(m) {
-  const w = ITEMS[m.equip.weapon], a = ITEMS[m.equip.armor];
+  // 读档已经逐字段校验过；这里再兜一层「装备 id 不认识」，免得单点坏数据把属性算成 NaN
+  const w = isKind(m.equip.weapon, 'weapon') ? ITEMS[m.equip.weapon] : ITEMS.cleaver, a = isKind(m.equip.armor, 'armor') ? ITEMS[m.equip.armor] : ITEMS.cloth;
   const s = { dmg: w.dmg * (1 + 0.1 * m.up.atk), crit: 0.06 + (w.crit || 0), red: a.red, slow: (w.slow || 0) + (a.slow || 0), maxHp: 100 + 15 * m.up.hp, dashK: 1 - 0.12 * m.up.dash, searchK: 1, sight: 1, regen: 0 };
-  for (const id of m.equip.charm) { if (!id) continue; const f = ITEMS[id].fx; if (f.dash) s.dashK *= f.dash; if (f.hp) s.maxHp += f.hp; if (f.regen) s.regen += f.regen; if (f.crit) s.crit += f.crit; if (f.search) s.searchK *= f.search; if (f.sight) s.sight *= f.sight; }
+  for (const id of m.equip.charm) { const f = isKind(id, 'charm') && ITEMS[id].fx; if (!f) continue; if (f.dash) s.dashK *= f.dash; if (f.hp) s.maxHp += f.hp; if (f.regen) s.regen += f.regen; if (f.crit) s.crit += f.crit; if (f.search) s.searchK *= f.search; if (f.sight) s.sight *= f.sight; }
   s.speed = 6.2 * (1 - s.slow); s.dashCd = 1.4 * s.dashK;
   return s;
 }
