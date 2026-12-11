@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Input } from './iso.js';
 import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState } from './items.js';
 import { QUALITY } from './gfx.js';
-import { DIFF } from './game.js';
+import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
 
 // ============================================================
@@ -15,6 +15,7 @@ const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + 
 // 触屏设备只看主指针：Windows 上没有触摸屏的 Edge 也会报 maxTouchPoints > 0，拿它判断会让桌面玩家看到虚拟按键和触屏文案
 const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const isEq = (d) => d.c === 'weapon' || d.c === 'armor' || d.c === 'charm';
+const descOf = (d) => d.d || '来历不明';   // 没有文案的物品（老物品 / 坏档里混进来的）不再显示字面量 undefined
 
 function chip(id, attrs, cls) {
   const d = ITEMS[id];
@@ -52,7 +53,7 @@ export class UI {
   /* 触屏 / 桌面两套界面：标题页按键提示、虚拟按键、行囊面板靠左（#ui.touchui） */
   _syncInputMode() {
     const t = this._touchUI();
-    $('keys').textContent = t ? '左半屏拖动走位 · 按住「斩」出刀 ·「闪」躲红圈 ·「搜」搜刮 ·「药」疗伤' : 'WASD 走位 · J / 鼠标左键 出刀 · 空格 闪避 · E 搜刮 · Q 服药 · Tab 行囊';
+    $('keys').textContent = t ? '左半屏拖动走位 · 点「斩」出刀、按住蓄力 ·「闪」躲红圈 ·「绝」放绝技 ·「搜」搜刮 ·「药」疗伤' : 'WASD 走位 · J / 鼠标左键 出刀（按住蓄力）· 空格 闪避 · L 绝技 · E 搜刮 · Q 服药 · Tab 行囊';
     $('ui').classList.toggle('touchui', t);
     if (this.game && this.game.state === 'raid') show($('pad'), t);
   }
@@ -69,7 +70,7 @@ export class UI {
     show($('rotate'), bad);
     if (bad && this.game && this.game.state === 'raid' && !this.paused && this.on.pause) this.on.pause(true);
   }
-  raidHint() { return this._touchUI() ? '左半屏拖动走位 · 按住「斩」自动出刀 · 红圈用「闪」躲' : 'WASD 走位 · 按住 J / 鼠标左键出刀 · 空格闪避 · E 搜刮'; }
+  raidHint() { return this._touchUI() ? '左半屏拖动走位 · 点「斩」出刀，按住蓄力 · 红圈用「闪」躲 ·「绝」放绝技' : 'WASD 走位 · J / 鼠标左键出刀，按住蓄力 · 空格闪避 · L 绝技 · E 搜刮'; }
   _disarm() { this.abandonArmed = false; $('pAbandon').textContent = '弃刀而逃'; $('pWarn').textContent = '弃刀而逃视同身死：行囊与装备全丢'; }
 
   // ---------------- 输入接线 ----------------
@@ -80,7 +81,7 @@ export class UI {
       const g = this.game; if (!g || g.state !== 'raid' || this.paused) return;
       if (e.pointerType === 'mouse') {
         I.mouse.x = e.clientX; I.mouse.y = e.clientY; I.mouse.moved = I.t;
-        if (e.button === 0) { I.mouse.down = true; I.atk = true; } else if (e.button === 2) I.dash = true;
+        if (e.button === 0) { I.mouse.down = true; I.atk = true; I.atkPressed = true; } else if (e.button === 2) I.dash = true;
         return;
       }
       if (!I.touch) { I.touch = true; this._syncInputMode(); }   // 第一次收到真实触摸：切到触屏界面
@@ -113,7 +114,8 @@ export class UI {
       el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); down(); try { el.setPointerCapture(e.pointerId); } catch (err) { /* 忽略 */ } });
       if (upFn) { el.addEventListener('pointerup', upFn); el.addEventListener('pointercancel', upFn); }
     };
-    hold('bAtk', () => { I.atk = true; }, () => { I.atk = false; });
+    hold('bAtk', () => { I.atk = true; I.atkPressed = true; }, () => { I.atk = false; });
+    hold('bUlt', () => { I.ult = true; });
     hold('bDash', () => { I.dash = true; });
     hold('bSearch', () => { I.search = true; });
     hold('bHeal', () => { I.heal = true; });
@@ -130,14 +132,15 @@ export class UI {
       const g = this.game, s = g ? g.state : 'title';
       if (e.code === 'Tab' || e.code === 'KeyB') { if (s === 'raid') this.toggleBag(); }
       else if (e.code === 'Space') { if (s === 'raid') I.dash = true; else if (s === 'title') this.on.start && this.on.start(); }
-      else if (e.code === 'KeyJ' || e.code === 'KeyK') { if (s === 'raid') I.atk = true; }
+      else if (e.code === 'KeyJ' || e.code === 'KeyK') { if (s === 'raid') { I.atk = true; I.atkPressed = true; } }
+      else if (e.code === 'KeyL' || e.code === 'KeyR') { if (s === 'raid') I.ult = true; }
       else if (e.code === 'KeyE' || e.code === 'KeyF') { if (s === 'raid') I.search = true; }
       else if (e.code === 'KeyQ' || e.code === 'KeyH') { if (s === 'raid') I.heal = true; }
       else if (e.code === 'Escape' || e.code === 'KeyP') { if (s === 'raid') { if (this.bagOpen) this.toggleBag(false); else if (this.on.pause) this.on.pause(); } }
       else if (e.code === 'Enter') { if (s === 'title') this.on.start && this.on.start(); }
     });
     window.addEventListener('keyup', (e) => { I.keys[e.code] = false; if (e.code === 'KeyJ' || e.code === 'KeyK') I.atk = false; });
-    window.addEventListener('blur', () => { I.keys = {}; I.atk = false; I.mouse.down = false; st.on = false; st.dx = st.dy = 0; show($('stick'), false); });
+    window.addEventListener('blur', () => { I.keys = {}; I.atk = false; I.atkPressed = false; I.ult = false; I.mouse.down = false; st.on = false; st.dx = st.dy = 0; show($('stick'), false); });
     window.addEventListener('resize', () => this._orient());
   }
 
@@ -152,6 +155,7 @@ export class UI {
     show($('hud'), true); this._syncInputMode(); this._disarm();
     this.bagOpen = false; this.bagSel = -1; this.bagDirty = true; this._nearC = null;
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._cd = -1;
+    this._qi = -1; this._ch = -1; this._bhp = -1; this._bpo = -1; this._bossOn = false; show($('boss'), false);
     this.floats.forEach((f) => f.el.remove()); this.floats.length = 0;
   }
   setPause(p) { this.paused = p; show($('pauseBox'), p); if (!p) this._disarm(); }
@@ -167,7 +171,7 @@ export class UI {
     const tabs = [['raid', '出战'], ['stash', '仓库'], ['trade', '行商'], ['tent', '营帐']];
     let h = '<div class="campBox"><div class="campHead"><div class="ct">雨夜刀</div><div class="cs"><span class="sil">银 ' + m.silver + '</span>出击 ' + m.st.raids + ' · 撤离 ' + m.st.out + ' · 身死 ' + m.st.dead + '<br>斩敌 ' + m.st.kills + ' · 单趟最高 ¥' + m.st.best + '</div></div>';
     h += '<div class="tabs">' + tabs.map((t) => '<button data-act="tab" data-k="' + t[0] + '"' + (this.tab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
-    h += '<div class="campBody">' + this._saveNote() + (this.tab === 'raid' ? this._tabRaid(m, st, bag) : this.tab === 'stash' ? this._tabStash(m, bag) : this.tab === 'trade' ? this._tabTrade(m) : this._tabTent(m)) + '</div>';
+    h += '<div class="campBody">' + (g.campMsg ? '<div class="campmsg">' + g.campMsg + '</div>' : '') + this._saveNote() + (this.tab === 'raid' ? this._tabRaid(m, st, bag) : this.tab === 'stash' ? this._tabStash(m, bag) : this.tab === 'trade' ? this._tabTrade(m) : this._tabTent(m)) + '</div>';
     // 出战按钮固定在底部：手机横屏下营地内容要滚动，按钮不能被滚到屏幕外
     if (this.tab === 'raid') h += '<div class="campFoot"><button class="go" data-act="go">夜探黑风寨</button></div>';
     h += '</div>';
@@ -216,16 +220,16 @@ export class UI {
       if (from === 'bag') btns += '<button data-act="move" data-k="' + id + '" data-w="bag" data-t="stash">存入</button>';
       btns += '<button data-act="sell" data-k="' + id + '" data-w="' + from + '">卖 ¥' + sellPrice(m, id) + '</button>';
     }
-    return '<div class="det" style="--rc:' + RAR[d.r].c + '"><div class="dn2">' + d.n + '</div><div class="dd2">' + d.d + ' · 估值 ¥' + d.v + '</div>' + btns + '</div>';
+    return '<div class="det" style="--rc:' + RAR[d.r].c + '"><div class="dn2">' + d.n + '</div><div class="dd2">' + descOf(d) + ' · 估值 ¥' + d.v + '</div>' + btns + '</div>';
   }
   _tabTrade(m) {
     let h = '<div class="sec">买入 <span class="dim">银 ' + m.silver + '</span></div><div class="shop">';
-    for (const id of BUY) h += '<div class="si"><div class="sn">' + ITEMS[id].n + '</div><div class="sd">' + ITEMS[id].d + '</div><button data-act="buy" data-k="' + id + '"' + (m.silver < buyPrice(id) ? ' disabled' : '') + '>买 ¥' + buyPrice(id) + '</button></div>';
+    for (const id of BUY) h += '<div class="si"><div class="sn">' + ITEMS[id].n + '</div><div class="sd">' + descOf(ITEMS[id]) + '</div><button data-act="buy" data-k="' + id + '"' + (m.silver < buyPrice(id) ? ' disabled' : '') + '>买 ¥' + buyPrice(id) + '</button></div>';
     h += '</div><div class="sec">卖出 <button class="mini" data-act="sellAll">全卖财货</button></div><div class="shop">';
     let n = 0;
     for (const w of ['bag', 'stash']) m[w].forEach((id) => {
       const d = ITEMS[id]; if (!d) return;
-      n++; h += '<div class="si"><div class="sn">' + d.n + '<div class="dim">' + (w === 'bag' ? '行囊' : '仓库') + '</div></div><div class="sd">' + d.d + '</div><button data-act="sell" data-k="' + id + '" data-w="' + w + '">卖 ¥' + sellPrice(m, id) + '</button></div>';
+      n++; h += '<div class="si"><div class="sn">' + d.n + '<div class="dim">' + (w === 'bag' ? '行囊' : '仓库') + '</div></div><div class="sd">' + descOf(d) + '</div><button data-act="sell" data-k="' + id + '" data-w="' + w + '">卖 ¥' + sellPrice(m, id) + '</button></div>';
     });
     return h + (n ? '</div>' : '<div class="dim">行囊和仓库里都没有可卖的东西</div>');
   }
@@ -244,11 +248,11 @@ export class UI {
   _act(act, d) {
     const g = this.game, m = g.meta, click = () => { this.on.click && this.on.click(); };
     switch (act) {
-      case 'tab': this.tab = d.k; this.sel = null; this.renderCamp(); click(); break;
+      case 'tab': this.tab = d.k; this.sel = null; g.campMsg = ''; this.renderCamp(); click(); break;
       case 'diff': this.diff = d.k; this.renderCamp(); click(); break;
       case 'go': if (this.on.go) this.on.go(this.diff); break;
-      case 'pick': this.sel = { w: d.w || 'bag', i: +d.i }; this.renderCamp(); click(); break;
-      case 'slot': this.sel = { w: 'eq', s: d.s, k: +d.k }; this.renderCamp(); click(); break;
+      case 'pick': this.sel = { w: d.w || 'bag', i: +d.i }; g.campMsg = ''; this.renderCamp(); click(); break;
+      case 'slot': this.sel = { w: 'eq', s: d.s, k: +d.k }; g.campMsg = ''; this.renderCamp(); click(); break;
       case 'unequip': g.campAct('unequip', d.s, +d.k); this.sel = null; this.renderCamp(); break;
       case 'equip': g.campAct('equip', d.k, d.w); this.sel = null; this.renderCamp(); break;
       case 'move': g.campAct('move', d.k, d.w, d.t); this.sel = null; this.renderCamp(); break;
@@ -289,7 +293,7 @@ export class UI {
     const it = b.items[this.bagSel];
     if (it) {
       const d = ITEMS[it.id], i = this.bagSel;
-      s += '<div class="bpSel" style="--rc:' + RAR[d.r].c + '"><div class="bn">' + d.n + '</div><div class="bd">' + d.d + ' · 估值 ¥' + d.v + '</div><div class="ba">' + (d.c === 'use' ? '<button data-act="ruse" data-i="' + i + '">使用</button>' : '') + (isEq(d) ? '<button data-act="requip" data-i="' + i + '">装备</button>' : '') + '<button data-act="rdrop" data-i="' + i + '">丢弃</button></div></div>';
+      s += '<div class="bpSel" style="--rc:' + RAR[d.r].c + '"><div class="bn">' + d.n + '</div><div class="bd">' + descOf(d) + ' · 估值 ¥' + d.v + '</div><div class="ba">' + (d.c === 'use' ? '<button data-act="ruse" data-i="' + i + '">使用</button>' : '') + (isEq(d) ? '<button data-act="requip" data-i="' + i + '">装备</button>' : '') + '<button data-act="rdrop" data-i="' + i + '">丢弃</button></div></div>';
     } else s += '<div class="bpTip">点物品：使用 / 装备 / 丢弃腾格子<br>局内不暂停，留意周围</div>';
     $('bagPanel').innerHTML = s; this.bagDirty = false;
   }
@@ -352,6 +356,15 @@ export class UI {
     if (bu !== this._bu || g.stat.value !== this._val) { this._bu = bu; this._val = g.stat.value; $('bagInfo').innerHTML = '行囊 <b>' + bu + '</b> 格<br>估值 <b>¥' + g.stat.value + '</b>'; }
     const cd = h.dashCdMax > 0 ? Math.round(h.dashCd / h.dashCdMax * 50) / 50 : 0;
     if (cd !== this._cd) { this._cd = cd; $('bDash').style.setProperty('--cd', cd); }
+    // 内劲条 + 绝技键；「斩」键上的蓄力环
+    const qi = Math.round(h.qi);
+    if (qi !== this._qi) {
+      this._qi = qi; const full = qi >= 100;
+      $('qiBar').firstChild.style.width = qi + '%'; $('qiBar').classList.toggle('full', full); $('qiTxt').textContent = full ? '绝技就绪' : '';
+      $('bUlt').classList.toggle('ready', full);
+    }
+    const ch = h.state === 'charge' ? Math.round(Math.min(1, h.chargeT / CHARGE_FULL) * 50) / 50 : 0;
+    if (ch !== this._ch) { this._ch = ch; $('bAtk').style.setProperty('--ch', ch); }
     const hc = g.healCount();
     if (hc !== this._hc) { this._hc = hc; $('healN').textContent = hc; $('bHeal').style.opacity = hc ? 1 : 0.45; }
     const near = g.near, ns = near ? near.kind + (near.lock ? 'L' : '') : '';
@@ -361,7 +374,7 @@ export class UI {
     }
     let lab = '', pr = -1;
     if (h.state === 'search' && h.search) { lab = '搜刮 ' + CONT[h.search.c.kind].n; pr = h.search.t / h.search.dur; }
-    else if (g.ex && g.exT > 0) { lab = '撤离中 · ' + g.ex.n; pr = g.exT; }
+    else if (g.ex && g.exT > 0) { lab = '撤离中 · ' + g.ex.n + (g.exHot ? ' · 有人追，读条减半' : ''); pr = g.exT; }
     if (pr >= 0) {
       if (this._pr === -2) show($('prog'), true);
       this._pr = -1;
@@ -370,6 +383,15 @@ export class UI {
     } else if (this._pr !== -2) { this._pr = -2; show($('prog'), false); }
     if (this.hintT > 0) { this.hintT -= rdt; if (this.hintT <= 0) show($('hint'), false); }
     if (this.bagOpen && this.bagDirty) this.renderBag();
+    // 寨主血条 + 架势条（只有寨主已警觉时显示；架势崩了整条闪白）
+    const bs = g.state === 'raid' ? g.enemies.find((e) => e.kind === 'boss' && !e.dead && e.alert) : null;
+    if (bs) {
+      if (!this._bossOn) { this._bossOn = true; show($('boss'), true); }
+      const bhp = Math.max(0, bs.hp / bs.maxHp), bpo = bs.state === 'stagger' ? 1 : Math.max(0, bs.poise / bs.poiseMax);
+      if (bhp !== this._bhp) { this._bhp = bhp; $('bossHp').firstChild.style.width = (bhp * 100).toFixed(1) + '%'; }
+      if (bpo !== this._bpo) { this._bpo = bpo; $('bossPo').firstChild.style.width = (bpo * 100).toFixed(1) + '%'; }
+      $('boss').classList.toggle('brk', bs.state === 'stagger');
+    } else if (this._bossOn) { this._bossOn = false; show($('boss'), false); }
     this._marks(); this._arrows();
     this.miniT -= rdt; if (this.miniT <= 0) { this.miniT = 0.12; this._mini(); }
   }
@@ -406,8 +428,9 @@ export class UI {
     if (g.state === 'raid') {
       for (const x of g.world.extracts) {
         if (x === g.ex || k >= 3) continue;
-        const lock = x.need && !g.bag.has('token');
-        this._arrow(A[k++], x.x, x.z, x.n + ' ' + Math.round(Math.hypot(x.x - h.x, x.z - h.z)) + 'm' + (lock ? ' ·需令' : ''), 'arw');
+        const lock = x.need ? !g.bag.has('token') : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
+        const st = lock ? (x.need ? ' ·需令' : ' ·今夜不开') : wait ? ' ·' + fmt(g.exOpenAt - g.raidT) + ' 后开' : '';
+        this._arrow(A[k++], x.x, x.z, x.n + ' ' + Math.round(Math.hypot(x.x - h.x, x.z - h.z)) + 'm' + st, 'arw' + (lock ? ' off' : wait ? ' wait' : ''));
       }
       for (const e of g.enemies) { if (e.dead || !e.alert || n >= 5 || k >= A.length) continue; this._arrow(A[k++], e.x, e.z, null, 'arw en'); n++; }
     }
@@ -431,8 +454,8 @@ export class UI {
     for (const ct of g.containers) { if (ct.done) continue; const p = mp(ct.x, ct.z); c.fillRect(p.x - 2, p.y - 2, 4, 4); }
     c.lineWidth = 2.5;
     for (const x of g.world.extracts) {
-      const p = mp(x.x, x.z), lock = x.need && !g.bag.has('token');
-      c.strokeStyle = lock ? '#ff6a50' : '#7dffa0'; c.beginPath(); c.arc(p.x, p.y, 7, 0, 6.2832); c.stroke();
+      const p = mp(x.x, x.z), lock = x.need ? !g.bag.has('token') : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
+      c.strokeStyle = lock ? '#ff6a50' : wait ? '#ffc24a' : '#7dffa0'; c.beginPath(); c.arc(p.x, p.y, 7, 0, 6.2832); c.stroke();
     }
     for (const e of g.enemies) {
       if (e.dead || !e.alert) continue;

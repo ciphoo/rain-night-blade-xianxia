@@ -4,12 +4,12 @@
 export const RAR = [{ n: '凡', c: '#b8b2a4' }, { n: '良', c: '#5fbf6a' }, { n: '珍', c: '#4f9dff' }, { n: '绝', c: '#e8b23a' }];
 // c: val 财货 / use 丹药 / weapon 兵器 / armor 护具 / charm 秘籍 / key 钥匙；w,h 只对要占格子的（行囊里的）物品有意义
 export const ITEMS = {
-  coin: { n: '铜钱串', c: 'val', r: 0, v: 40, w: 1, h: 1, g: '钱' },
-  silver: { n: '碎银', c: 'val', r: 0, v: 90, w: 1, h: 1, g: '银' },
-  ingot: { n: '银锭', c: 'val', r: 1, v: 260, w: 1, h: 2, g: '锭' },
-  jade: { n: '玉佩', c: 'val', r: 1, v: 420, w: 1, h: 1, g: '玉' },
-  scroll: { n: '古画', c: 'val', r: 2, v: 680, w: 2, h: 1, g: '画' },
-  pearl: { n: '夜明珠', c: 'val', r: 3, v: 1500, w: 1, h: 1, g: '珠' },
+  coin: { n: '铜钱串', c: 'val', r: 0, v: 40, w: 1, h: 1, g: '钱', d: '零碎铜钱，凑起来也够换一壶酒' },
+  silver: { n: '碎银', c: 'val', r: 0, v: 90, w: 1, h: 1, g: '银', d: '散碎的银子，成色一般' },
+  ingot: { n: '银锭', c: 'val', r: 1, v: 260, w: 1, h: 2, g: '锭', d: '整锭的官银，成色十足' },
+  jade: { n: '玉佩', c: 'val', r: 1, v: 420, w: 1, h: 1, g: '玉', d: '温润的玉佩，城里有人收' },
+  scroll: { n: '古画', c: 'val', r: 2, v: 680, w: 2, h: 1, g: '画', d: '一幅古画，卷轴还完好' },
+  pearl: { n: '夜明珠', c: 'val', r: 3, v: 1500, w: 1, h: 1, g: '珠', d: '夜里会自己发光的珠子' },
   herb: { n: '草药', c: 'use', r: 0, v: 20, w: 1, h: 1, g: '药', use: 'heal', amt: 18, d: '恢复 18 气血' },
   ration: { n: '干粮', c: 'use', r: 0, v: 25, w: 1, h: 1, g: '粮', use: 'heal', amt: 30, d: '恢复 30 气血' },
   salve: { n: '金疮药', c: 'use', r: 1, v: 60, w: 1, h: 1, g: '疮', use: 'heal', amt: 55, d: '恢复 55 气血' },
@@ -149,11 +149,21 @@ export const UPG = [
   { id: 'trade', n: '行商', d: '卖价 +10%', cost: [300, 700, 1600] }
 ];
 export function upgrade(m, id) { const u = UPG.find((k) => k.id === id), lv = m.up[id]; if (!u || lv >= u.cost.length || m.silver < u.cost[lv]) return false; m.silver -= u.cost[lv]; m.up[id]++; return true; }
+/* 把一组物品按顺序放进一只新行囊，返回放不下的 id（空数组 = 全部放得下）。
+   营地里的行囊是「id 数组」，放不下的东西会留在数据里却在格子上看不见，所以凡是往 m.bag 塞东西之前都先问一遍这个 */
+export function unplaced(m, ids) { const b = new Bag(6, m.bagRows), out = []; for (const id of ids) if (!b.add(id)) out.push(id); return out; }
+/* 装备：成功返回 true；失败返回一句给玩家看的原因（不做任何改动） */
 export function equip(m, id, from) {
-  const d = ITEMS[id], a = m[from], i = a.indexOf(id); if (!d || i < 0) return false;
+  const d = ITEMS[id], a = m[from], i = a.indexOf(id); if (!d || i < 0) return '没有这件东西';
   const slot = d.c === 'weapon' ? 'weapon' : d.c === 'armor' ? 'armor' : 'charm';
-  if (slot === 'charm') { if (m.equip.charm[0] && m.equip.charm[1]) return false; m.equip.charm[m.equip.charm[0] ? 1 : 0] = id; a.splice(i, 1); return true; }
-  const old = m.equip[slot]; m.equip[slot] = id; a.splice(i, 1); if (old) a.push(old);
+  if (slot === 'charm') { if (m.equip.charm[0] && m.equip.charm[1]) return '两格秘籍都满了'; m.equip.charm[m.equip.charm[0] ? 1 : 0] = id; a.splice(i, 1); return true; }
+  const old = m.equip[slot];
+  if (from === 'bag' && old) {
+    // 换下来的旧装备要放回行囊：先按「拿掉新装备、放进旧装备」模拟一遍，放不下就整步不做，绝不留下看不见的物品
+    const rest = a.slice(); rest.splice(i, 1); rest.push(old);
+    if (unplaced(m, rest).length) return '行囊放不下换下来的旧装备';
+  }
+  m.equip[slot] = id; a.splice(i, 1); if (old) a.push(old);
   return true;
 }
 export function unequip(m, slot, k) {

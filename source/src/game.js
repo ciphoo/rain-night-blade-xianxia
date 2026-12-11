@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { Actor, HERO_ATK, EK } from './actors.js';
+import { Actor, HERO_ATK, HERO_HEAVY, EK } from './actors.js';
 import { Trail, Stains } from './fx.js';
 import { RIGHT, FWD } from './iso.js';
 import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack } from './items.js';
-import { CONT, START, FORT_Z } from './map.js';
+import { CONT, START, SPAWNS, FORT_Z } from './map.js';
 
 // ============================================================
 // 一局：营地 → 夜探（搜刮 / 战斗 / 撤离）→ 结算
@@ -22,12 +22,25 @@ export const DIFF = [
   { id: 'jie', n: '劫', d: '寨中加派了人手，货也更值钱。天亮得早。', time: 390, hp: 1.25, dmg: 1.3, sight: 1.1, extra: 5, loot: 1.35 }
 ];
 const EN = {
-  bandit: { sight: 10, speed: 4.5, walk: 1.5, dmg: 14, hp: 38, name: '刀客' },
-  shield: { sight: 9, speed: 3.7, walk: 1.3, dmg: 18, hp: 60, name: '盾卫' },
-  archer: { sight: 12.5, speed: 3.4, walk: 1.4, dmg: 13, hp: 22, name: '弓手' },
-  gunner: { sight: 11, speed: 3.4, walk: 1.4, dmg: 22, hp: 34, name: '火罐手' },
-  boss: { sight: 13, speed: 3.3, walk: 1.4, dmg: 24, hp: 360, name: '黑风寨主' }
+  bandit: { sight: 10, speed: 4.5, walk: 1.5, dmg: 14, hp: 46, name: '刀客' },
+  shield: { sight: 9, speed: 3.7, walk: 1.3, dmg: 18, hp: 78, name: '盾卫' },
+  archer: { sight: 12.5, speed: 3.4, walk: 1.4, dmg: 13, hp: 28, name: '弓手' },
+  gunner: { sight: 11, speed: 3.4, walk: 1.4, dmg: 22, hp: 42, name: '火罐手' },
+  boss: { sight: 13, speed: 3.3, walk: 1.4, dmg: 24, hp: 900, name: '黑风寨主' }
 };
+// ---- 战斗增强的数值 ----
+const QI_MAX = 100;                                              // 内劲槽：攒满可放一次绝技
+const QI_GAIN = { light: 5, heavy: 9, charge: 12, back: 20, perfect: 25, deflect: 12 };
+const CHARGE_HOLD = 0.3;                                         // 按住「斩」多久开始蓄力（之前那一下照常出刀）
+export const CHARGE_MIN = 0.25, CHARGE_FULL = 0.75, CHARGE_MAX = 2.2;   // 蓄多久才算重击 / 蓄满 / 蓄太久自动出手（UI 的蓄力环用 CHARGE_FULL）
+const READY_T = 1.6;                                             // 极限闪避后的「ready」窗口：下一刀必暴
+const PERFECT_SLOW = 0.55, PERFECT_INV = 0.35;                   // 极限闪避：子弹时间 / 触发后多给的无敌
+const ULT_R = 5.6, ULT_DMG = 6, ULT_SLOW = 0.9;                  // 绝技：半径 / 伤害倍率（×刀伤）/ 子弹时间
+const ULT_HIT_T = 0.3, ULT_DUR = 0.5, ULT_INV = 0.5;             // 绝技：起手多久出刀 / 收招 / 释放期间无敌
+const mmss = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const DOWN_HITS = 3;                                             // 倒地期间最多再挨几下，超过就受身反扑
+const EX_OPEN_AT = 60;                                           // 接应的人多久到：撤离点在此之前不开
+const BOSS_POISE = 14, BOSS_STAGGER_T = 1.7;                     // 寨主架势：打空就露出破绽
 const NIGHT_HEMI = new THREE.Color(0x4a6a8c), DAWN_HEMI = new THREE.Color(0xb49a86), NIGHT_FOG = new THREE.Color(0x0a1520), DAWN_FOG = new THREE.Color(0x3e3836);
 
 export class Game {
@@ -40,6 +53,7 @@ export class Game {
     this.diff = DIFF[1]; this.enemies = []; this.containers = []; this.shots = []; this.pots = []; this.got = [];
     this.stat = { kills: 0, looted: 0, value: 0, hurt: 0 }; this.timeLeft = 0; this.raidT = 0; this.exT = 0; this.ex = null; this.near = null;
     this.thunderT = 9; this.thunderSfx = 0; this.result = null; this.resultShown = false; this.tips = {};
+    this.campMsg = ''; this.barkT = 0; this.spawn = SPAWNS[0]; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
     this._mkPools(); this._makeHero(); this._mkCones();
     this._parkHero();
   }
@@ -92,6 +106,8 @@ export class Game {
       hp: 100, maxHp: 100, state: 'idle', stateT: 0, combo: 0, comboStep: 0, comboT: 0, atk: null, atkK: 1, hitDone: false, buf: 0,
       lunge: 0, lungeLeft: 0, lungeX: 0, lungeZ: 0, lungeT: 0, dashCd: 0, dashCdMax: 1.4, dashDist: 6.6, dashDur: 0.2,
       inv: 0, kx: 0, kz: 0, moveK: 0, stepT: 0, fl: 0, haste: 0, search: null, calm: 9, overT: 0, trailOn: false,
+      // 内劲 / 蓄力 / 极限闪避 / 绝技
+      qi: 0, readyT: 0, chargeT: 0, chargeFull: false, holdT: 0, prevAtk: false, invFrom: '', perfDone: false, ultHit: false, atkDmg: 1, chargeK: 0, gx: 0, gz: 0,
       pt: new THREE.Vector3(), pb: new THREE.Vector3()
     };
     this.heroLight = this.gfx.lights.add(0, 3.4, 0, 0x9fc4ff, 2.4, 9, 0);   // 抬高并偏向镜头一侧：贴在胸口会把斗笠照成一团白
@@ -114,8 +130,9 @@ export class Game {
       state: 'patrol', stateT: 0, cd: rnd(0.2, 0.8), route: route || [[x, z]], ri: 0, wait: rnd(0, 2), seed: Math.random() * 10, wait2: 0,
       alert: false, see: 0, lostT: 0, lastX: x, lastZ: z, mark: '', shout: 0, hunt: false, huntT: 0, leash: 0,
       path: null, pi: 0, repath: 0, pgx: 0, pgz: 0, mx: 0, mz: 0, ms: 0,
-      dead: false, deadT: 0, flash: 0, kx: 0, kz: 0, warn: null, hitDone: false, T: 0, rec: 0, restT: 1, atk: '', chain: 0, p2: false,
-      jx: 0, jz: 0, sx: 0, sz: 0, hitN: 0, down: false, up: false, corpse: null, blockT: 0,
+      dead: false, deadT: 0, flash: 0, kx: 0, kz: 0, warn: null, hitDone: false, T: 0, rec: 0, restT: 1, atk: '', chain: 0, phase: 1,
+      jx: 0, jz: 0, sx: 0, sz: 0, hitN: 0, down: false, up: false, corpse: null, blockT: 0, downHits: 0, armorT: 0,
+      poise: BOSS_POISE, poiseMax: BOSS_POISE, poiseT: 0,
       trail: kind === 'boss' ? new Trail(this.gfx.scene, [1.0, 0.45, 0.25], 16) : null, trailOn: false, pt: new THREE.Vector3(), pb: new THREE.Vector3()
     };
     P.x = x; P.z = z; P.yaw = e.yaw; P.setFlash(0);
@@ -140,12 +157,12 @@ export class Game {
   }
   // 营地里的操作（仓库 / 行商 / 营帐）
   campAct(name, a, b, c) {
-    const m = this.meta; let ok = false;
+    const m = this.meta; let ok = false; this.campMsg = '';
     if (name === 'buy') ok = buy(m, a);
     else if (name === 'sell') ok = sell(m, a, b);
     else if (name === 'sellAll') { const r = this.sellValuables(); ok = r.n > 0; }
     else if (name === 'upgrade') ok = upgrade(m, a);
-    else if (name === 'equip') ok = equip(m, a, b);
+    else if (name === 'equip') { const r = equip(m, a, b); ok = r === true; if (!ok) this.campMsg = r; }   // 失败时带回一句原因（行囊放不下换下的旧装备 / 两格秘籍都满了）
     else if (name === 'unequip') ok = unequip(m, a, b);
     else if (name === 'move') ok = move(m, a, b, c);
     else if (name === 'pack') ok = usePack(m, a);
@@ -168,22 +185,29 @@ export class Game {
     this.diff = DIFF.find((d) => d.id === id) || DIFF[1];
     this.stats = statsOf(m); this.bag = bagOf(m);
     this._clearRaid();
+    // 今夜只开东篱 / 西径里的一个；出生点落在离它远的那一侧。寨后密道要寨主令（击杀必掉），不走「只开一个」也不必等接应
+    const openId = Math.random() < 0.5 ? 'east' : 'west';
+    w.setOpenExtract(openId);
+    const sp = this.spawn = SPAWNS[openId === 'east' ? 0 : 1], openName = w.extracts.find((x) => x.id === openId).n;
     this.containers = w.containers.map((c) => ({ kind: c.kind, x: c.x, z: c.z, lock: c.lock, mesh: c.mesh, loot: c.lock ? [] : rollLoot(c.kind, this.diff.loot), left: [], done: false, counted: false, isCorpse: false }));
     for (const s of w.spawns) this._spawn(s.kind, s.x, s.z, s.route, s.yaw);
     for (let i = 0; i < this.diff.extra; i++) { const s = w.extra[i]; this._spawn(s.kind, s.x, s.z, s.route, s.yaw); }
     const h = this.hero, st = this.stats;
-    h.x = START.x; h.z = START.z; h.y = 0; h.yaw = Math.PI; h.hp = h.maxHp = st.maxHp; h.state = 'idle'; h.stateT = 0; h.combo = 0; h.buf = 0;
+    h.x = sp.x; h.z = sp.z; h.y = 0; h.yaw = Math.PI; h.hp = h.maxHp = st.maxHp; h.state = 'idle'; h.stateT = 0; h.combo = 0; h.buf = 0;
     h.dashCd = 0; h.inv = 0; h.kx = h.kz = 0; h.search = null; h.haste = 0; h.fl = 0; h.calm = 9; h.overT = 0;
+    h.qi = 0; h.readyT = 0; h.chargeT = 0; h.chargeFull = false; h.holdT = 0; h.prevAtk = false; h.invFrom = ''; h.perfDone = false; h.ultHit = false; h.atkDmg = 1; h.chargeK = 0;
+    h.gx = sp.x; h.gz = sp.z;
+    this.input.atkPressed = false; this.input.ult = false;
     h.P.clearOver(0); h.P.play('Sword_Idle', { fade: 0, restart: true }); h.trail.cut();
     this.timeLeft = this.diff.time; this.raidT = 0; this.warned = false; this.reinf = false; this.stop = 0; this.slow = 0;
-    this.exHit = 0; this._needHint = false;
+    this.exHit = 0; this._exHint = ''; this._exHintT = 0; this.exHot = false; this.exOpenAt = EX_OPEN_AT; this.barkT = 0;
     this.got = []; this.stat = { kills: 0, looted: 0, value: 0, hurt: 0 };
     this.state = 'raid'; this.stateT = 0; this.result = null; this.resultShown = false;
     this.cam.follow(h.x, h.z, 0, true);
     this._dawn(0); this.world.secretOpen = false;
-    this.audio.music('m_act0'); this.audio.setRain(1);
+    this.audio.music('m_act0'); this.audio.setRain(1); this.audio.preload('m_boss');   // 寨主登场前先把配乐解码好，换曲时不卡
     this.ui.showRaid(); this.ui.banner('夜探黑风寨'); this.ui.zone(this.zone()); this.ui.bagDirty = true;
-    this.ui.hint(this.ui.raidHint(), 8);
+    this.ui.hint(this.ui.raidHint() + '\n今夜只开「' + openName + '」· 接应的人一分钟后到', 9);
   }
   _end(out, why) {
     if (this.state !== 'raid') return;
@@ -212,13 +236,17 @@ export class Game {
   update(rdt) {
     if (!(rdt >= 0)) rdt = 0;
     this.stateT += rdt;
-    let dt = rdt;
+    let dt = rdt, hdt = rdt, sk = 0;
     if (this.state === 'raid') {
-      if (this.stop > 0) { this.stop -= rdt; dt = 0; }
-      else dt = rdt * (1 - 0.7 * this.slow);
+      sk = Math.min(1, this.slow);
+      if (this.stop > 0) { this.stop -= rdt; dt = 0; hdt = 0; }
+      else { dt = rdt * (1 - 0.7 * sk); hdt = rdt * (1 - 0.25 * sk); }   // 子弹时间里主角只慢一点、敌人慢得多：闪过去之后是你抢攻的窗口
       if (this.slow > 0) this.slow = Math.max(0, this.slow - rdt);
-    } else if (this.state === 'out' || this.state === 'dead') dt = rdt * 0.6;
-    this.dt = dt; this.time += dt;
+    } else if (this.state === 'out' || this.state === 'dead') dt = hdt = rdt * 0.6;
+    // 子弹时间：画面去饱和偏蓝（gfx.slow 平滑跟进）+ 配乐低通降速
+    this.gfx.slow += (sk - this.gfx.slow) * (1 - Math.exp(-12 * rdt));
+    this.audio.setSlow(sk > 0.05 ? 1 : 0);
+    this.dt = dt; this.hdt = hdt; this.time += dt;
     this.input.frame(rdt);
     if (this.state === 'raid' || this.state === 'out' || this.state === 'dead') this._raid(dt, rdt); else this._idle(dt, rdt);
     if ((this.state === 'out' || this.state === 'dead') && !this.resultShown && this.stateT > (this.state === 'out' ? 1.7 : 2.5)) { this.resultShown = true; this.ui.showResult(this.result); }
@@ -234,6 +262,8 @@ export class Game {
     const h = this.hero;
     if (this.state === 'raid') {
       this.raidT += dt; this.timeLeft -= dt;
+      if (this.barkT > 0) this.barkT -= dt;
+      for (const x of this.world.extracts) x.wait = !x.need && x.open && this.raidT < this.exOpenAt;   // 接应的人还没到：灯是黄的
       const tl = this.timeLeft;
       if (tl <= 120 && !this.warned) { this.warned = true; this.ui.banner('天将破晓'); this.audio.sfx('drum'); }
       if (tl <= 60 && !this.reinf) { this.reinf = true; this._reinforce(); }
@@ -241,7 +271,7 @@ export class Game {
       if (tl <= 0) { this.timeLeft = 0; this._end(false, 'dawn'); }
       this._aim();
     }
-    this._hero(dt, rdt);
+    this._hero(this.hdt, rdt);
     for (const e of this.enemies) this._enemy(e, dt, rdt);
     this._separate();
     this._shots(dt); this._pots(dt);
@@ -288,12 +318,20 @@ export class Game {
     let ix = live ? I.ix : 0, iy = live ? I.iy : 0; const il = Math.hypot(ix, iy); if (il > 1) { ix /= il; iy /= il; }
     const wx = RIGHT.x * ix + FWD.x * iy, wz = RIGHT.z * ix + FWD.z * iy, has = il > 0.15;
     h.vx = 0; h.vz = 0; h.trailOn = false;
+    if (h.readyT > 0) h.readyT -= dt;
     if (live) {
       if (I.dash) { I.dash = false; this.heroDash(wx, wz, has); }
       if (I.search) { I.search = false; this._trySearch(); }
       if (I.heal) { I.heal = false; this.quickHeal(); }
-      if (I.atk) this.heroAttack(wx, wz, has);
-    } else { I.dash = I.search = I.heal = false; }
+      if (I.ult) { I.ult = false; this.heroUlt(wx, wz, has); }
+      // 斩：按下那一下照常出刀；按住满 0.3 秒转蓄力；松开打出重击
+      const held = !!I.atk, press = I.atkPressed || (held && !h.prevAtk);
+      I.atkPressed = false; h.prevAtk = held;
+      if (press) this.heroAttack(wx, wz, has);
+      h.holdT = held ? h.holdT + dt : 0;
+      if (held && h.holdT >= CHARGE_HOLD && (h.state === 'idle' || (h.state === 'atk' && h.stateT >= h.atk.cancel / h.atkK))) this._startCharge();
+      if (h.state === 'charge' && !held) this._releaseCharge(wx, wz, has);
+    } else { I.dash = I.search = I.heal = I.atkPressed = I.ult = false; h.prevAtk = false; h.holdT = 0; }
     switch (h.state) {
       case 'idle': {
         if (!has) { h.moveK = lerp(h.moveK, 0, 1 - Math.exp(-12 * dt)); h.P.play('Sword_Idle', { fade: 0.16 }); break; }
@@ -313,9 +351,24 @@ export class Game {
         if (h.lungeLeft > 0) { const m = Math.min(h.lungeLeft, h.lunge * dt / h.lungeT); h.x += h.lungeX * m; h.z += h.lungeZ * m; h.lungeLeft -= m; }
         if (has) { h.vx = wx * st.speed * 0.3; h.vz = wz * st.speed * 0.3; h.x += h.vx * dt; h.z += h.vz * dt; }
         h.trailOn = u > hitT - 0.1 && u < hitT + 0.08;
-        if (!h.hitDone && u >= hitT) { h.hitDone = true; this._heroHit(h.comboStep); }
+        if (!h.hitDone && u >= hitT) { h.hitDone = true; this._heroHit(); }
         if (u >= A.dur / K) { h.state = 'idle'; h.stateT = 0; }
         else if (u >= A.cancel / K && h.buf > 0) this._startAtk(wx, wz, has);
+        break;
+      }
+      case 'charge': {
+        // 蓄力：把重击起手那一帧放慢到几乎停住，人跟着输入方向转；蓄满闪一下；蓄太久自动出手
+        if (has) h.yaw = turnTo(h.yaw, Math.atan2(wx, wz), 1 - Math.exp(-10 * dt));
+        h.chargeT += dt;
+        if (!h.chargeFull && h.chargeT >= CHARGE_FULL) {
+          h.chargeFull = true; this.audio.sfx('wind'); this.fx.flash(h.x, 1.2, h.z, 0xbfe6ff, 3.4, 7, 0.22); this.ui.float('蓄满', h.x, 2.5, h.z, 'ready');
+        }
+        if (h.chargeT >= CHARGE_MAX) this._startHeavy(1, wx, wz, has);
+        break;
+      }
+      case 'ult': {
+        if (!h.hitDone && h.stateT >= ULT_HIT_T) { h.hitDone = true; this._ultCut(); }
+        if (h.stateT >= ULT_DUR) { h.state = 'idle'; h.stateT = 0; }
         break;
       }
       case 'dash': {
@@ -356,7 +409,7 @@ export class Game {
   heroAttack(wx, wz, has) {
     const h = this.hero;
     if (this.state !== 'raid' || h.state === 'dead') return;
-    if (h.state === 'dash' || h.state === 'hurt') { h.buf = 0.28; return; }
+    if (h.state === 'dash' || h.state === 'hurt' || h.state === 'ult') { h.buf = 0.28; return; }
     if (h.state === 'search') { h.search = null; h.state = 'idle'; }
     if (h.state === 'atk' && h.stateT < h.atk.cancel / h.atkK) { h.buf = 0.32; return; }
     this._startAtk(wx, wz, has);
@@ -364,7 +417,7 @@ export class Game {
   _startAtk(wx, wz, has) {
     const h = this.hero, step = h.combo, A = HERO_ATK[step], sp = h.haste > 0 ? 1.25 : 1;
     h.combo = (step + 1) % 3; h.comboStep = step;
-    h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.hitDone = false; h.buf = 0; h.comboT = A.dur / sp + 0.45;
+    h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = A.dmg; h.chargeK = 0; h.hitDone = false; h.buf = 0; h.comboT = A.dur / sp + 0.45;
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
@@ -378,12 +431,101 @@ export class Game {
     const hitT = (A.hit - A.start) / (A.speed * sp);
     this.fx.slash(h.x + h.lungeX * 0.4, 1.15, h.z + h.lungeZ * 0.4, h.yaw, A.reach * 0.9, step === 1 ? -1 : 1, step === 2 ? 0.3 : -0.25, COL.slash, hitT + 0.1);
   }
+  _startCharge() {
+    const h = this.hero;
+    h.state = 'charge'; h.stateT = 0; h.buf = 0; h.combo = 0; h.search = null; h.moveK = 0;
+    h.chargeFull = h.chargeT >= CHARGE_FULL;   // 蓄力中闪避不会清空进度：闪完接着蓄
+    if (h.chargeT <= 0) { this.audio.sfx('wind'); this._tip('charge', this.ui._touchUI() ? '按住「斩」蓄力，松开打重击' : '按住 J / 鼠标左键蓄力，松开打重击'); }
+    h.P.play(HERO_HEAVY.clip, { start: HERO_HEAVY.start, speed: 0.085, loop: false, fade: 0.14, restart: true });
+  }
+  _releaseCharge(wx, wz, has) {
+    const h = this.hero, t = h.chargeT;
+    if (t < CHARGE_MIN) { h.chargeT = 0; h.chargeFull = false; this._startAtk(wx, wz, has); return; }   // 蓄得太短：按普通一刀算
+    this._startHeavy(clamp((t - CHARGE_MIN) / (CHARGE_FULL - CHARGE_MIN), 0, 1), wx, wz, has);
+  }
+  _startHeavy(k, wx, wz, has) {
+    const h = this.hero, A = HERO_HEAVY, sp = h.haste > 0 ? 1.25 : 1;
+    h.chargeT = 0; h.chargeFull = false;
+    h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = 2.0 + 1.4 * k; h.chargeK = k; h.hitDone = false; h.buf = 0; h.combo = 0; h.comboStep = 0; h.comboT = A.dur / sp + 0.45;
+    const aim = this.input.aim;
+    let dir = has ? Math.atan2(wx, wz) : h.yaw;
+    if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
+    const t = this._nearest(h.x, h.z, aim ? 8.5 : 7.2, dir, aim ? 1.1 : 2.2, aim);
+    if (t) { h.yaw = Math.atan2(t.x - h.x, t.z - h.z); h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 4.2); }
+    else { h.yaw = dir; h.lunge = 1.2; }
+    h.lungeLeft = h.lunge; h.lungeX = Math.sin(h.yaw); h.lungeZ = Math.cos(h.yaw);
+    h.lungeT = Math.min(0.16, (A.hit - A.start) / (A.speed * sp) * 0.85);
+    h.P.play(A.clip, { start: A.start, speed: A.speed * sp, loop: false, fade: 0.05, restart: true });
+    h.trail.cut(); this.audio.sfx('swing', 2);
+    const hitT = (A.hit - A.start) / (A.speed * sp);
+    this.fx.slash(h.x + h.lungeX * 0.4, 1.15, h.z + h.lungeZ * 0.4, h.yaw, A.reach * 0.95, 1, 0.3, k >= 1 ? [0.85, 0.95, 1.0] : COL.slash, hitT + 0.12);
+  }
+  /* 绝技「回风」：内劲攒满才放。起手 0.3 秒后一刀扫过半径 5.6 米内的所有敌人（刀伤 ×6），同时进入子弹时间 */
+  heroUlt(wx, wz, has) {
+    const h = this.hero;
+    if (this.state !== 'raid' || h.state === 'dead') return false;
+    if (h.qi < QI_MAX) { this.ui.hint('内劲不足（' + Math.floor(h.qi) + ' / ' + QI_MAX + '）', 1.2); this.audio.sfx('block'); return false; }
+    if (h.state === 'dash' || h.state === 'hurt' || h.state === 'ult') return false;
+    h.qi = 0; h.search = null; h.buf = 0; h.combo = 0; h.chargeT = 0; h.chargeFull = false;
+    h.state = 'ult'; h.stateT = 0; h.hitDone = false; h.invFrom = 'ult'; h.inv = Math.max(h.inv, ULT_INV);
+    const aim = this.input.aim;
+    let dir = has ? Math.atan2(wx, wz) : h.yaw;
+    if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
+    h.yaw = dir;
+    h.P.play(HERO_HEAVY.clip, { start: HERO_HEAVY.start, speed: 0.78, loop: false, fade: 0.05, restart: true });
+    h.trail.cut();
+    this.audio.sfx('ult'); this.gfx.radial = 1; this.gfx.whiteFlash = 0.25; this.cam.shake = Math.max(this.cam.shake, 0.45);
+    this.fx.shock(h.x, h.z, 0.6, ULT_R, 0.4, [0.6, 0.85, 1.0]);
+    this.ui.float('绝技 · 回风', h.x, 2.6, h.z, 'perfect');
+    for (const s of this.shots) if (!s.dead && !s.mine && Math.hypot(s.x - h.x, s.z - h.z) < ULT_R) this._deflect(s);   // 范围内的箭全部弹回去
+    return true;
+  }
+  _ultCut() {
+    const h = this.hero; let n = 0;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const dx = e.x - h.x, dz = e.z - h.z, d = Math.hypot(dx, dz);
+      if (d > ULT_R + e.r) continue;
+      const nx = d > 1e-3 ? dx / d : Math.sin(h.yaw), nz = d > 1e-3 ? dz / d : Math.cos(h.yaw);
+      if (this._damage(e, Math.max(1, Math.round(this.stats.dmg * ULT_DMG)), nx, nz, true, true, 1, true)) n++;
+    }
+    this.audio.sfx('ultCut'); this.slow = Math.max(this.slow, ULT_SLOW);
+    this.fx.shock(h.x, h.z, 1.0, ULT_R + 0.6, 0.3, [0.8, 0.95, 1.0]);
+    for (let i = 0; i < 6; i++) { const a = h.yaw + i * Math.PI / 3; this.fx.slash(h.x + Math.sin(a) * 1.2, 1.15, h.z + Math.cos(a) * 1.2, a, ULT_R * 0.8, i % 2 ? -1 : 1, i % 2 ? 0.3 : -0.3, [0.7, 0.9, 1.0], 0.28); }
+    if (n) { this.stop = Math.max(this.stop, 0.12); this.cam.shake = Math.max(this.cam.shake, 0.6); }
+  }
+  _gainQi(v) {
+    const h = this.hero;
+    if (this.state !== 'raid' || !(v > 0)) return;
+    const before = h.qi;
+    h.qi = Math.min(QI_MAX, h.qi + v);
+    if (Math.floor(h.qi / 25) > Math.floor(before / 25)) this.audio.sfx('qi');   // 每跨过 25% 响一声
+    if (h.qi >= QI_MAX && before < QI_MAX) this.ui.float('绝技就绪', h.x, 2.5, h.z, 'ready');
+  }
+  /* 这一下没打到主角（已经闪出去了）：用闪避起点再判一次 —— 起点在危险区里、且此刻正是闪避的无敌帧，就算极限闪避。
+     没有这一步的话，闪避位移 6.6 米会直接把人带出攻击范围，「贴着红圈闪」反而拿不到奖励 */
+  _dodged(test) {
+    const h = this.hero;
+    if (h.inv > 0 && h.invFrom === 'dash' && !h.perfDone && test(h.gx, h.gz)) { this._perfectDodge(); return true; }
+    return false;
+  }
+  /* 极限闪避：红圈贴到身上那一下正好在闪避的无敌帧里 —— 子弹时间 + 闪避冷却返还 + 下一刀必暴 */
+  _perfectDodge() {
+    const h = this.hero;
+    h.perfDone = true; this.slow = Math.max(this.slow, PERFECT_SLOW);
+    h.dashCd = 0; h.readyT = READY_T; h.inv = Math.max(h.inv, PERFECT_INV);
+    this._gainQi(QI_GAIN.perfect);
+    this.audio.sfx('ready'); this.gfx.radial = 0.8;
+    this.ui.float('极限闪避', h.x, 2.5, h.z, 'perfect');
+    this._tip('perfect', '贴着红圈闪过去：子弹时间，下一刀必暴');
+  }
   heroDash(wx, wz, has) {
     const h = this.hero;
     if (this.state !== 'raid' || h.state === 'dead' || h.dashCd > 0) return;
     h.yaw = has ? Math.atan2(wx, wz) : h.yaw;
+    h.gx = h.x; h.gz = h.z;   // 闪避起点：之后判定「极限闪避」用
     h.state = 'dash'; h.stateT = 0; h.buf = 0; h.search = null; h.moveK = 0; h.combo = 0;
-    h.dashCdMax = this.stats.dashCd; h.dashCd = h.dashCdMax; h.inv = Math.max(h.inv, h.dashDur + 0.2);
+    h.dashCdMax = this.stats.dashCd; h.dashCd = h.dashCdMax; h.inv = Math.max(h.inv, h.dashDur + 0.2); h.invFrom = 'dash'; h.perfDone = false;
     h.P.play('Sword_Dash_RM', { start: 0.12, speed: 1.6, loop: false, fade: 0.04 });
     h.trail.cut(); this.fx.puff(h.x, 0.3, h.z, 5, COL.dust, 2.6, 0.5, 0.9, 0.3);
     this.gfx.radial = 0.4; this.audio.sfx('dash');
@@ -401,8 +543,9 @@ export class Game {
     }
     return best;
   }
-  _heroHit(step) {
-    const h = this.hero, A = HERO_ATK[step], heavy = A.heavy, reach = A.reach, half = A.half;
+  _heroHit() {
+    const h = this.hero, A = h.atk, heavy = !!A.heavy, reach = A.reach, half = A.half, ck = h.chargeK || 0, ready = h.readyT > 0;
+    let landed = false;
     for (const e of this.enemies) {
       if (e.dead) continue;
       const dx = e.x - h.x, dz = e.z - h.z, d = Math.hypot(dx, dz);
@@ -410,11 +553,20 @@ export class Game {
       if (d > 1.6 + e.r && Math.abs(angDiff(h.yaw, Math.atan2(dx, dz))) > half) continue;
       const nx = d > 1e-3 ? dx / d : Math.sin(h.yaw), nz = d > 1e-3 ? dz / d : Math.cos(h.yaw);
       const back = !e.alert && nx * Math.sin(e.yaw) + nz * Math.cos(e.yaw) > 0.2;      // 从背后偷袭未察觉的敌人
-      const crit = Math.random() < this.stats.crit;
-      let dmg = this.stats.dmg * A.dmg * (crit ? 1.8 : 1) * (back ? 4 : 1);
+      const crit = ready || Math.random() < this.stats.crit;                             // 极限闪避后的第一刀必暴
+      let dmg = this.stats.dmg * h.atkDmg * (crit ? 1.8 : 1) * (back ? 4 : 1);
       dmg = Math.max(1, Math.round(dmg));
-      if (back) this.ui.float('背刺', e.x, 2.5 * e.scale, e.z, 'perfect');
-      this._damage(e, dmg, nx, nz, heavy, crit);
+      if (back) {
+        this.ui.float('背刺', e.x, 2.5 * e.scale, e.z, 'perfect'); this.audio.sfx('perfect'); this._gainQi(QI_GAIN.back);
+        this.stop = Math.max(this.stop, 0.14); this.cam.shake = Math.max(this.cam.shake, 0.6); this.gfx.impact = Math.max(this.gfx.impact, 1);
+      }
+      const ok = this._damage(e, dmg, nx, nz, heavy, crit, ck);
+      if (ok) { landed = true; if (!back) this._gainQi(ck > 0 ? QI_GAIN.charge : heavy ? QI_GAIN.heavy : QI_GAIN.light); }
+    }
+    if (ready && landed) { h.readyT = 0; this.ui.float('必暴', h.x, 2.5, h.z, 'ready'); }
+    if (ck > 0 && landed) {
+      this.audio.sfx('bolt'); this.cam.shake = Math.max(this.cam.shake, 0.5 + 0.2 * ck);
+      this.fx.shock(h.x + Math.sin(h.yaw) * 2, h.z + Math.cos(h.yaw) * 2, 0.5, 2.6 + ck, 0.3, [0.75, 0.9, 1.0]);
     }
     for (const s of this.shots) {
       if (s.dead || s.mine || Math.hypot(s.x - h.x, s.z - h.z) > reach + 0.6) continue;
@@ -432,11 +584,11 @@ export class Game {
     this.audio.sfx('hit', kill ? (heavy ? 3 : 2) : (heavy ? 1 : 0));
     if (k >= 1 && navigator.vibrate) { try { navigator.vibrate(heavy ? 28 : 12); } catch (e) { /* 不支持 */ } }
   }
-  _damage(e, dmg, nx, nz, heavy, crit) {
+  _damage(e, dmg, nx, nz, heavy, crit, charge, isUlt) {
     if (e.dead) return false;
-    const boss = e.kind === 'boss', sc = e.scale;
-    // 盾卫：正面轻击被格挡；重击（第三刀 / 弹反的箭）破盾
-    if (e.kind === 'shield' && !heavy && !e.down && e.state !== 'broken' && e.state !== 'hurt' && nx * Math.sin(e.yaw) + nz * Math.cos(e.yaw) < -0.15) {
+    const boss = e.kind === 'boss', sc = e.scale, stag = e.state === 'stagger';
+    // 盾卫：正面轻击被格挡；重击（第三刀 / 蓄力重击 / 弹反的箭）破盾
+    if (e.kind === 'shield' && !heavy && !stag && !e.down && e.state !== 'broken' && e.state !== 'hurt' && nx * Math.sin(e.yaw) + nz * Math.cos(e.yaw) < -0.15) {
       const bx = e.x + Math.sin(e.yaw) * 0.6 * sc, bz = e.z + Math.cos(e.yaw) * 0.6 * sc;
       this.fx.burst(bx, 1.25, bz, 12, [1.0, 0.85, 0.5], 7, 0.28, 0.16);
       this.fx.flash(bx, 1.25, bz, 0xffe0a0, 7, 5, 0.1);
@@ -446,6 +598,7 @@ export class Game {
       if (!e.alert) this._alert(e, true);
       return false;
     }
+    if (stag) dmg = Math.max(1, Math.round(dmg * 1.5));   // 寨主架势崩溃时吃 1.5 倍伤害
     e.hp -= dmg; e.flash = 1;
     const kill = e.hp <= 0;
     if (!boss) { const k = heavy ? 8.5 : 5; e.kx = nx * k; e.kz = nz * k; }
@@ -459,16 +612,32 @@ export class Game {
     this._feel(heavy ? 2 : 1, kill, nx, nz, 1);
     if (kill) { this._kill(e, nx, nz, heavy); return true; }
     if (!e.alert) this._alert(e, true);
-    if (boss) { if (e.state === 'rest') e.P.play('Hit_Chest', { loop: false, fade: 0.04 }); return true; }
-    // 霸体：已经起手的招式，轻击打不断（只有第三刀 / 弹反的箭这种重击能破）
+    if (boss) {
+      // 寨主不会被打出硬直，改成「架势」：轻击 1、重击 2、蓄力 2~5、绝技 8，打空就崩一次
+      e.leash = 0;   // 挨着打就不算脱战：被引到寨外也照样还手（原来每帧脱战回位，等于白挨打，刚打出来的破绽也会被抹掉）
+      if (!stag) {
+        e.poise -= isUlt ? 8 : charge ? 2 + 3 * charge : heavy ? 2 : 1; e.poiseT = 0;
+        if (e.poise <= 0) this._bossBreak(e);
+        else if (e.state === 'rest') e.P.play('Hit_Chest', { loop: false, fade: 0.04 });
+      }
+      return true;
+    }
+    // 霸体：已经起手的招式，轻击打不断（只有重击能破）；受身反扑后的 0.45 秒内什么都打不断
     const es = e.state;
-    if (!heavy && (es === 'wind' || es === 'bashW' || es === 'bash' || es === 'aim' || es === 'throwW' || es === 'sweepW' || es === 'slamW' || es === 'leap' || es === 'palmW')) return true;
+    if (e.armorT > 0 || (!heavy && (es === 'wind' || es === 'bashW' || es === 'bash' || es === 'aim' || es === 'throwW' || es === 'sweepW' || es === 'slamW' || es === 'leap' || es === 'palmW'))) return true;
     if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
     e.trailOn = false; e.P.clearOver(0.05); e.blockT = 0;
-    if (e.down) { e.stateT = 0; return true; }
+    if (e.down) {
+      // 倒地期间挨打不再重置起身计时（修 A16：原来每次受击都 stateT = 0，只要持续命中就永远起不来）；挨满 3 下直接受身反扑
+      if (++e.downHits >= DOWN_HITS) {
+        e.down = false; e.up = false; e.downHits = 0; e.hitN = 0; e.state = 'chase'; e.stateT = 0; e.forceAtk = true; e.armorT = 0.45; e.cd = 0;
+        e.P.play(e.K.idle, { fade: 0.12, restart: true });
+      }
+      return true;
+    }
     if (e.kind === 'shield' && heavy) { e.state = 'broken'; e.stateT = 0; e.P.play('Idle_Shield_Break', { loop: false, fade: 0.06 }); e.cd = Math.max(e.cd, 1.0); return true; }
     if (heavy) {
-      e.hitN = 0; e.forceAtk = false;
+      e.hitN = 0; e.forceAtk = false; e.downHits = 0;
       e.state = 'down'; e.stateT = 0; e.down = true; e.up = false; e.cd = Math.max(e.cd, 0.6);
       e.P.play('Hit_Knockback', { loop: false, fade: 0.05, speed: 1.15 });
     } else {
@@ -481,6 +650,29 @@ export class Game {
     }
     return true;
   }
+  _bossBreak(e) {
+    e.state = 'stagger'; e.stateT = 0; e.poise = e.poiseMax; e.poiseT = 0; e.trailOn = false; e.chain = 0; e.mark = '破';
+    if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
+    e.P.play('Hit_Chest', { speed: 0.4, loop: false, fade: 0.06, restart: true });
+    this.ui.float('架势崩溃', e.x, 3.4 * e.scale, e.z, 'perfect'); this.audio.sfx('perfect');
+    this.cam.shake = Math.max(this.cam.shake, 0.55); this.stop = Math.max(this.stop, 0.1);
+    this._tip('poise', '寨主架势崩了：趁现在打，伤害 ×1.5');
+  }
+  _bossPhase(e, ph) {
+    const h = this.hero, dx = h.x - e.x, dz = h.z - e.z, d = Math.hypot(dx, dz) || 1;
+    e.phase = ph; e.state = 'roar'; e.stateT = 0; e.chain = 0; e.trailOn = false;
+    if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
+    e.P.play('Idle_Rail_Call', { speed: 1.7, loop: false, fade: 0.12 });
+    this.audio.sfx('roar'); this.audio.duck(0.5, 1.0); this.audio.vo(ph === 2 ? 'bark3' : 'bark5', 0.9);
+    this.ui.banner(ph === 2 ? '寨主震怒' : '寨主困兽犹斗'); this.cam.shake = 0.6;
+    this.fx.shock(e.x, e.z, 0.8, 6.5, 0.5, [1.0, 0.45, 0.2]); this.fx.burst(e.x, 0.4, e.z, 18, COL.fire, 7, 0.5, 0.24);
+    // 冲击波把贴身的主角震开（不掉血），顺便打断蓄力
+    if (d < 6.5 && h.state !== 'dead') {
+      h.kx = dx / d * 11; h.kz = dz / d * 11; h.chargeT = 0; h.chargeFull = false;
+      if (h.state === 'charge') { h.state = 'idle'; h.stateT = 0; }
+    }
+  }
+  _bark(name, vol) { if (this.barkT > 0) return; this.barkT = 3.5; this.audio.vo(name, vol || 0.85); }   // 配音有 3.5 秒冷却：几个人同时喊只出一句
   _kill(e, nx, nz, heavy) {
     e.dead = true; e.deadT = 0; e.down = false; e.trailOn = false; e.mark = '';
     if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
@@ -499,22 +691,25 @@ export class Game {
       for (const o of this.enemies) if (!o.dead && o.alert && o.kind !== 'boss') this._calm(o);
     }
   }
+  _inArc(e, x, z, reach, half) {
+    const dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz);
+    return d <= reach + 0.3 && (d <= 1.0 || Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) <= half);
+  }
   _enemyHit(e, reach, half, dmg) {
-    const h = this.hero, dx = h.x - e.x, dz = h.z - e.z, d = Math.hypot(dx, dz);
-    if (d > reach + 0.3) return;
-    if (d > 1.0 && Math.abs(angDiff(e.yaw, Math.atan2(dx, dz))) > half) return;
+    if (!this._inArc(e, this.hero.x, this.hero.z, reach, half)) { this._dodged((x, z) => this._inArc(e, x, z, reach, half)); return; }
     this._hurtHero(dmg, e.x, e.z);
   }
   _hurtHero(dmg, sx, sz) {
     const h = this.hero;
-    if (h.state === 'dead' || this.state !== 'raid' || h.inv > 0) return;
+    if (h.state === 'dead' || this.state !== 'raid') return;
+    if (h.inv > 0) { if (h.invFrom === 'dash' && !h.perfDone) this._perfectDodge(); return; }
     dmg = Math.max(1, Math.round(dmg * this.diff.dmg * (1 - this.stats.red)));
     h.hp -= dmg; this.stat.hurt += dmg; h.calm = 0;
     if (this.exT > 0) this.exHit = 0.6;   // 撤离读条被打：0.6 秒内不再推进，并且往回掉
     this.gfx.hurt = 1; this.cam.shake = Math.max(this.cam.shake, 0.6); this.stop = Math.max(this.stop, 0.06);
     const dx = h.x - sx, dz = h.z - sz, d = Math.hypot(dx, dz) || 1;
     h.kx = dx / d * 7; h.kz = dz / d * 7;
-    h.inv = 0.6; h.state = 'hurt'; h.stateT = 0; h.combo = 0; h.buf = 0; h.search = null;
+    h.inv = 0.6; h.invFrom = 'hurt'; h.state = 'hurt'; h.stateT = 0; h.combo = 0; h.buf = 0; h.search = null; h.chargeT = 0; h.chargeFull = false;
     h.P.play('Hit_Chest', { loop: false, fade: 0.04 });
     this.audio.sfx('hurt'); this.ui.float('-' + dmg, h.x, 2.1, h.z, 'hurt');
     this.fx.puff(h.x, 1.0, h.z, 4, COL.ink, 2.2, 0.5, 0.7, 0.6);
@@ -529,7 +724,7 @@ export class Game {
     e.alert = true; e.see = 1; e.lostT = 0; e.lastX = this.hero.x; e.lastZ = this.hero.z; e.path = null; e.mark = '!'; e.wait2 = 0;
     if (e.state === 'patrol' || e.state === 'sus' || e.state === 'search') { e.state = 'chase'; e.stateT = 0; }
     if (!quiet) {
-      this.ui.float('!', e.x, 2.5 * e.scale, e.z, 'alert'); this.audio.sfx('drum');
+      this.ui.float('!', e.x, 2.5 * e.scale, e.z, 'alert'); this.audio.sfx('drum'); this._bark('bark1');
       for (const o of this.enemies) if (!o.dead && !o.alert && o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 9) o.shout = 0.45 + Math.random() * 0.35;
     }
     if (e.kind === 'boss') { this.ui.banner('黑风寨主'); this.audio.music('m_boss'); this.audio.sfx('roar'); }
@@ -579,6 +774,9 @@ export class Game {
     }
     e.stateT += dt; e.flash = Math.max(0, e.flash - dt * 7); e.cd -= dt; e.ms = 0;
     if (e.blockT > 0) e.blockT -= dt;
+    if (e.armorT > 0) e.armorT -= dt;
+    // 寨主架势：3 秒没挨打就慢慢回满
+    if (e.kind === 'boss' && e.state !== 'stagger') { e.poiseT += dt; if (e.poiseT > 3 && e.poise < e.poiseMax) e.poise = Math.min(e.poiseMax, e.poise + 3 * dt); }
     P.setFlash(e.flash * (e.kind === 'boss' ? 0.16 : 0.3));
     if (e.kx || e.kz) { e.x += e.kx * dt; e.z += e.kz * dt; const k = Math.exp(-9 * dt); e.kx *= k; e.kz *= k; if (Math.abs(e.kx) + Math.abs(e.kz) < 0.05) e.kx = e.kz = 0; }
     const dx = h.x - e.x, dz = h.z - e.z, d = Math.hypot(dx, dz) || 1e-3, toYaw = Math.atan2(dx, dz), ux = dx / d, uz = dz / d;
@@ -599,7 +797,8 @@ export class Game {
       if (vis) { e.lostT = 0; e.lastX = h.x; e.lastZ = h.z; } else e.lostT += dt;
       if (e.hunt) { e.huntT -= dt; if (e.huntT <= 0) { e.huntT = 1.2; e.lastX = h.x; e.lastZ = h.z; } }
       if (e.state === 'chase' && e.lostT > 4.5 && !e.hunt) { e.state = 'search'; e.stateT = 0; e.mark = '?'; e.wait2 = 0; e.path = null; }
-      if (e.kind === 'boss' && h.z > -9.5) { e.leash += dt; if (e.leash > 2.5) this._calm(e); } else e.leash = 0;
+      // 寨主脱战：主角在寨外待满 2.5 秒就回位（挨打会清零计时；破绽期间不回位，免得把「破」抹掉）
+      if (e.kind === 'boss' && h.z > -9.5 && e.state !== 'stagger') { e.leash += dt; if (e.leash > 2.5) this._calm(e); } else e.leash = 0;
     }
     switch (e.state) {
       case 'patrol': {
@@ -653,7 +852,7 @@ export class Game {
         } else if (kind === 'archer') {
           if (vis && d < 13 && (e.cd <= 0 || e.forceAtk)) {
             e.state = 'aim'; e.stateT = 0; e.T = 0.85; e.hitDone = false; e.forceAtk = false; e.hitN = 0;
-            P.over('Pistol_Aim_Neutral', { loop: true, fade: 0.18 }); this.audio.sfx('draw');
+            P.over('Pistol_Aim_Neutral', { loop: true, fade: 0.18 }); this.audio.sfx('draw'); this._bark('bark2');
             e.warn = this.fx.warnBox(e.x, e.z, e.yaw, 0.45, Math.min(16, d + 1.5), e.T, [1.0, 0.55, 0.2]);
             break;
           }
@@ -673,13 +872,10 @@ export class Game {
           if (!vis || d > 12) this._goto(e, e.lastX, e.lastZ, C.speed, dt);
           else if (d < 4 && this.world.nav.walk(e.x - ux * 1.3, e.z - uz * 1.3)) { e.mx = -ux; e.mz = -uz; e.ms = C.speed * 0.8; }
         } else {
-          if (!e.p2 && e.hp < e.maxHp * 0.5) {
-            e.p2 = true; e.state = 'roar'; e.stateT = 0; P.play('Idle_Rail_Call', { speed: 1.7, loop: false, fade: 0.12 });
-            this.audio.sfx('roar'); this.ui.banner('寨主震怒'); this.cam.shake = 0.5;
-            break;
-          }
+          const want = e.hp < e.maxHp * 0.34 ? 3 : e.hp < e.maxHp * 0.66 ? 2 : 1;
+          if (e.phase < want) { this._bossPhase(e, want); break; }
           if (e.cd <= 0 && vis) { this._bossAtk(e, d, h); break; }
-          if (d > 3.4) this._goto(e, e.lastX, e.lastZ, C.speed * (e.p2 ? 1.15 : 1), dt);
+          if (d > 3.4) this._goto(e, e.lastX, e.lastZ, C.speed * (1 + 0.12 * (e.phase - 1)), dt);
         }
         break;
       }
@@ -700,6 +896,7 @@ export class Game {
         if (!e.hitDone && live) {
           const px = h.x - e.x, pz = h.z - e.z, along = px * Math.sin(e.yaw) + pz * Math.cos(e.yaw), perp = px * Math.cos(e.yaw) - pz * Math.sin(e.yaw);
           if (along > -0.9 && along < 1.5 && Math.abs(perp) < 1.15) { e.hitDone = true; this._hurtHero(C.dmg, e.x, e.z); }
+          else this._dodged((x, z) => { const qx = x - e.x, qz = z - e.z, a = qx * Math.sin(e.yaw) + qz * Math.cos(e.yaw), p = qx * Math.cos(e.yaw) - qz * Math.sin(e.yaw); return a > -0.9 && a < 1.5 && Math.abs(p) < 1.15; });
         }
         if (e.stateT * sp >= 6.2 || !this.world.nav.walk(e.x + Math.sin(e.yaw) * 0.9, e.z + Math.cos(e.yaw) * 0.9)) { e.state = 'rest'; e.stateT = 0; e.restT = 1.0; }
         break;
@@ -722,10 +919,10 @@ export class Game {
         face = e.stateT < e.T - 0.2; e.trailOn = e.stateT > e.T - 0.12;
         if (e.stateT >= e.T) {
           e.hitDone = true; e.warn = null; this.audio.sfx('bossSwing'); this._enemyHit(e, 4.8, 1.3, C.dmg);
-          if (e.p2 && e.chain < 1) {
-            e.chain++; e.stateT = 0; e.T = 0.46; P.play('Sword_Regular_A', { start: 0, speed: 0.75, loop: false, fade: 0.1, restart: true });
+          if (e.phase >= 2 && e.chain < e.phase - 1) {
+            e.chain++; e.stateT = 0; e.T = e.phase >= 3 ? 0.4 : 0.46; P.play('Sword_Regular_A', { start: 0, speed: 0.75, loop: false, fade: 0.1, restart: true });
             e.warn = this.fx.warnArc(e.x, e.z, e.yaw, 4.8, e.T);
-          } else { e.state = 'rest'; e.stateT = 0; e.restT = e.p2 ? 0.75 : 1.05; P.play('Sword_Regular_A_Rec', { loop: false, fade: 0.1 }); }
+          } else { e.state = 'rest'; e.stateT = 0; e.restT = e.phase >= 3 ? 0.6 : e.phase >= 2 ? 0.75 : 1.05; P.play('Sword_Regular_A_Rec', { loop: false, fade: 0.1 }); }
         }
         break;
       }
@@ -741,8 +938,9 @@ export class Game {
           this.fx.shock(e.x, e.z, 0.8, 4.6, 0.45, [1.0, 0.5, 0.25]); this.fx.burst(e.x, 0.3, e.z, 22, COL.fire, 8, 0.5, 0.26); this.fx.puff(e.x, 0.4, e.z, 8, COL.dust, 3.4, 0.9, 1.5, 0.5);
           this.audio.sfx('slam'); this.cam.shake = Math.max(this.cam.shake, 0.7);
           if (live && Math.hypot(h.x - e.x, h.z - e.z) < 3.9) this._hurtHero(26, e.x, e.z);
+          else this._dodged((x, z) => Math.hypot(x - e.x, z - e.z) < 3.9);
           P.play('NinjaJump_Land', { start: 0.08, speed: 1.2, loop: false, fade: 0.05 });
-          e.state = 'rest'; e.stateT = 0; e.restT = e.p2 ? 0.8 : 1.15;
+          e.state = 'rest'; e.stateT = 0; e.restT = e.phase >= 3 ? 0.65 : e.phase >= 2 ? 0.8 : 1.15;
         }
         break;
       }
@@ -754,11 +952,17 @@ export class Game {
           for (let k = 0; k < 6; k++) { const q = 1.6 + k * 2; this.fx.shock(e.x + fx * q, e.z + fz * q, 0.3, 1.7, 0.3 + k * 0.05, [1.0, 0.45, 0.2]); this.fx.burst(e.x + fx * q, 0.5, e.z + fz * q, 5, COL.fire, 5, 0.4, 0.22); }
           const px = h.x - e.x, pz = h.z - e.z, along = px * fx + pz * fz, perp = px * fz - pz * fx;
           if (live && along > 0 && along < 12.5 && Math.abs(perp) < 1.3) this._hurtHero(18, e.x, e.z);
-          e.state = 'rest'; e.stateT = 0; e.restT = e.p2 ? 0.6 : 0.85;
+          else this._dodged((x, z) => { const qx = x - e.x, qz = z - e.z, a = qx * fx + qz * fz, p = qx * fz - qz * fx; return a > 0 && a < 12.5 && Math.abs(p) < 1.3; });
+          e.state = 'rest'; e.stateT = 0; e.restT = e.phase >= 3 ? 0.5 : e.phase >= 2 ? 0.6 : 0.85;
         }
         break;
       }
-      case 'roar': { face = false; if (e.stateT >= 1.0) { e.state = 'chase'; e.stateT = 0; e.cd = 0.4; } break; }
+      case 'roar': { face = false; if (e.stateT >= 0.9) { e.state = 'chase'; e.stateT = 0; e.cd = 0.4; } break; }
+      case 'stagger': {   // 架势崩溃：站着挨打 1.7 秒，头上顶着「破」
+        face = false;
+        if (e.stateT >= BOSS_STAGGER_T) { e.state = 'chase'; e.stateT = 0; e.mark = '!'; e.cd = 0.5; }
+        break;
+      }
       case 'hurt': { if (e.stateT >= 0.34) { e.state = 'chase'; e.stateT = 0; } break; }
       case 'down': {
         if (e.stateT >= 0.8 && !e.up) { e.up = true; P.play('LayToIdle', { loop: false, fade: 0.1, speed: 1.7, start: 0.25 }); }
@@ -780,20 +984,23 @@ export class Game {
   }
   _tip(id, text) { if (this.tips[id]) return; this.tips[id] = true; this.ui.hint(text, 3.5); }
   _bossAtk(e, d, h) {
-    const r = Math.random(), p2 = e.p2, P = e.P;
+    const r = Math.random(), p2 = e.phase >= 2, p3 = e.phase >= 3, P = e.P;
     this._tip('armor', '敌人起手会霸体：红圈亮起就「闪」');
+    this.audio.sfx('bossWind');
     if (d < 5 && r < 0.75) {
-      e.state = 'sweepW'; e.stateT = 0; e.T = p2 ? 0.58 : 0.76; e.hitDone = false; e.chain = 0;
+      e.state = 'sweepW'; e.stateT = 0; e.T = p3 ? 0.5 : p2 ? 0.58 : 0.76; e.hitDone = false; e.chain = 0;
       P.play('Sword_Regular_A', { start: 0, speed: 0.43 / e.T * 0.8, loop: false, fade: 0.12, restart: true });
       e.warn = this.fx.warnArc(e.x, e.z, e.yaw, 4.8, e.T);
-    } else if (d < 10 && r < 0.86) {
-      e.state = 'slamW'; e.stateT = 0; e.T = p2 ? 0.8 : 0.95; e.hitDone = false;
-      e.jx = h.x + h.vx * 0.3; e.jz = Math.min(-13.4, h.z + h.vz * 0.3);
-      if (!this.world.nav.walk(e.jx, e.jz)) { const c = this.world.nav.center(this.world.nav.near(e.jx, e.jz)); e.jx = c.x; e.jz = c.z; }
+    } else if (d < 10 && r < 0.86 && h.z < FORT_Z + 0.6) {
+      // 跳砸只在主角已经进寨时用，落点夹在寨墙以内（修 A17：原来 z 被硬钳在 -13.4，主角站在荒村时这一招必空）
+      e.state = 'slamW'; e.stateT = 0; e.T = p3 ? 0.72 : p2 ? 0.8 : 0.95; e.hitDone = false;
+      e.jx = clamp(h.x + h.vx * 0.3, -19, 19); e.jz = clamp(h.z + h.vz * 0.3, -33.0, FORT_Z - 0.8);
+      const nc = this.world.nav.near(e.jx, e.jz); if (nc >= 0) { const c = this.world.nav.center(nc); e.jx = c.x; e.jz = c.z; }
+      if (e.jz > FORT_Z - 0.8) e.jz = FORT_Z - 0.8;   // 寻路校正后仍要留在寨墙以内（寨门格中心在墙外半米，会把落点拖到墙外）
       P.play('NinjaJump_Start', { start: 0.25, speed: 0.37 / e.T, loop: false, fade: 0.12, restart: true });
       e.warn = this.fx.warnCircle(e.jx, e.jz, 3.9, e.T + 0.5);
     } else {
-      e.state = 'palmW'; e.stateT = 0; e.T = p2 ? 0.62 : 0.8; e.hitDone = false;
+      e.state = 'palmW'; e.stateT = 0; e.T = p3 ? 0.54 : p2 ? 0.62 : 0.8; e.hitDone = false;
       e.yaw = Math.atan2(h.x - e.x, h.z - e.z);
       P.play('Spell_Simple_Enter', { start: 0, speed: 0.5, loop: false, fade: 0.12, restart: true });
       e.warn = this.fx.warnBox(e.x, e.z, e.yaw, 2.6, 12.5, e.T);
@@ -823,7 +1030,7 @@ export class Game {
     if (o && !o.dead) { dx = o.x - s.x; dz = o.z - s.z; }
     const l = Math.hypot(dx, dz) || 1; s.vx = dx / l * 30; s.vz = dz / l * 30; s.yaw = Math.atan2(s.vx, s.vz); s.mine = true; s.life = 1.2; s.mesh.material = this.arrowMatMine;
     this.fx.burst(s.x, 1.3, s.z, 10, [0.7, 0.9, 1.0], 6, 0.25, 0.18); this.audio.sfx('deflect');
-    this.ui.float('弹反', this.hero.x, 2.3, this.hero.z, 'deflect');
+    this.ui.float('弹反', this.hero.x, 2.3, this.hero.z, 'deflect'); this._gainQi(QI_GAIN.deflect);
   }
   _shots(dt) {
     for (let i = this.shots.length - 1; i >= 0; i--) {
@@ -835,8 +1042,10 @@ export class Game {
       else if (!s.mine) {
         const h = this.hero;
         if (h.state !== 'dead' && Math.hypot(s.x - h.x, s.z - h.z) < 0.75) {
-          if (h.inv > 0) { if (h.state === 'dash') this._deflect(s); }
+          if (h.inv > 0) { if (h.invFrom === 'dash' && !h.perfDone) this._perfectDodge(); if (h.state === 'dash') this._deflect(s); }
           else { this._hurtHero(s.dmg, s.x - s.vx, s.z - s.vz); gone = true; }
+        } else if (h.state !== 'dead') {
+          this._dodged((x, z) => Math.hypot(s.x - x, s.z - z) < 0.9);   // 箭从闪避起点穿过去
         }
       } else {
         for (const e of this.enemies) {
@@ -866,6 +1075,7 @@ export class Game {
     this.stains.add(x, z, 1.3, 16);
     const h = this.hero;
     if (Math.hypot(h.x - x, h.z - z) < 2.6) this._hurtHero(dmg, x, z);
+    else this._dodged((px, pz) => Math.hypot(px - x, pz - z) < 2.6);
     for (const e of this.enemies) {
       if (e.dead) continue; const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz);
       if (d < 2.6) this._damage(e, 30, d > 1e-3 ? dx / d : 1, d > 1e-3 ? dz / d : 0, true);
@@ -938,8 +1148,12 @@ export class Game {
       if (m.equip.charm[0] && m.equip.charm[1]) { this.ui.hint('两格秘籍都满了', 1.5); this.audio.sfx('block'); return false; }
       this.bag.removeAt(i); m.equip.charm[m.equip.charm[0] ? 1 : 0] = it.id;
     } else {
-      const old = m.equip[d.c]; this.bag.removeAt(i);
-      if (old && !this.bag.add(old)) this.bag.add(it.id);
+      const old = m.equip[d.c], snap = this.bag.items.slice();
+      this.bag.removeAt(i);
+      // 换下来的旧装备要放回行囊：放不下就整步还原并说明原因（原来会让旧装备凭空消失）
+      if (old && !this.bag.add(old)) {
+        this.bag.items = snap; this.ui.hint('行囊放不下换下来的旧装备', 1.8); this.audio.sfx('block'); return false;
+      }
       m.equip[d.c] = it.id;
     }
     this.stats = statsOf(m); const h = this.hero, oldMax = h.maxHp; h.maxHp = this.stats.maxHp; if (h.maxHp > oldMax) h.hp += h.maxHp - oldMax; h.hp = Math.min(h.hp, h.maxHp);
@@ -949,19 +1163,35 @@ export class Game {
   }
 
   // ---------------- 撤离 / 增援 ----------------
+  /* 站进撤离点时为什么读不了条（null = 可以读条） */
+  _exLock(x) {
+    if (x.need) return this.bag.has('token') ? null : '密道要寨主令才开';
+    if (!x.open) return '今夜「' + x.n + '」不开';
+    if (this.raidT < this.exOpenAt) return '接应的人还没到 · ' + mmss(this.exOpenAt - this.raidT) + ' 后开';
+    return null;
+  }
   _extract(dt) {
     const h = this.hero; let cur = null;
     for (const x of this.world.extracts) if (Math.hypot(h.x - x.x, h.z - x.z) < x.r) cur = x;
     this.ex = cur;
     if (this.exHit > 0) this.exHit = Math.max(0, this.exHit - dt);
-    const locked = !!cur && this.state === 'raid' && h.state !== 'dead' && !!cur.need && !this.bag.has(cur.need);
-    if (locked && !this._needHint) this.ui.hint('密道要寨主令才开', 1.2);   // 只在刚站进来 / 刚知道没令时提示一次，不每帧刷
-    this._needHint = locked;
-    if (!cur || this.state !== 'raid' || h.state === 'dead') { this.exT = Math.max(0, this.exT - dt * 2); return; }
-    if (locked) { this.exT = 0; return; }
+    if (!cur || this.state !== 'raid' || h.state === 'dead') { this.exT = Math.max(0, this.exT - dt * 2); this.exHot = false; this._exHint = ''; return; }
+    const lock = this._exLock(cur);
+    if (lock) {
+      // 读不了条：把原因写在提示条上（文字变了或隔 1.5 秒才刷新，不每帧刷）
+      this.exT = 0; this._exHintT = (this._exHintT || 0) - dt;
+      if (lock !== this._exHint || this._exHintT <= 0) { this._exHint = lock; this._exHintT = 1.5; this.ui.hint(lock, 2); }
+      return;
+    }
+    this._exHint = '';
     if (h.state === 'dash') return;
-    if (this.exHit > 0) { this.exT = Math.max(0, this.exT - dt * 0.5); return; }   // 刚挨了一下：读条回退
-    this.exT += dt / 3.2;
+    if (this.exHit > 0) { this.exT = Math.max(0, this.exT - dt * 0.5); return; }   // 刚挨了一下：0.6 秒内不再推进，并且往回掉
+    // 读条时长：密道 2.4 秒；普通撤离点 4 秒起，货越多越慢（最多 10 秒）；9 米内有警觉的敌人时减半（不阻断：被追着也能撤，只是得挨得住）
+    let hot = false;
+    for (const e of this.enemies) if (!e.dead && e.alert && Math.hypot(e.x - h.x, e.z - h.z) < 9) { hot = true; break; }
+    this.exHot = hot;
+    const dur = cur.need ? 2.4 : 4.0 + Math.min(6, this.stat.value / 500);
+    this.exT += dt / (hot ? dur * 0.5 : dur);
     if (this.exT >= 1) { this.exT = 0; this._end(true); }
   }
   _reinforce() {
@@ -974,7 +1204,7 @@ export class Game {
     for (let i = 0; i < 60 && cands.length < n; i++) { const x = -30 + Math.random() * 60, z = -30 + Math.random() * 60; if (this.world.nav.walk(x, z) && Math.hypot(x - h.x, z - h.z) > 14) cands.push({ x, z }); }
     const kinds = ['bandit', 'bandit', 'archer', 'shield', 'bandit'];
     cands.forEach((c, i) => { const e = this._spawn(kinds[i % kinds.length], c.x, c.z, [[c.x, c.z]], 0); e.hunt = true; e.alert = true; e.state = 'chase'; e.mark = '!'; e.lastX = h.x; e.lastZ = h.z; e.cd = 0.5; });
-    this.ui.banner('增援赶到'); this.audio.sfx('drum');
+    this.ui.banner('增援赶到'); this.audio.sfx('drum'); this.audio.vo('bark6', 0.9);
   }
 
   // ---------------- 视野扇形 ----------------

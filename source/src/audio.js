@@ -52,15 +52,16 @@ export class Audio {
     mk('highpass', 1500, 0.5, 0.75); mk('lowpass', 420, 0.5, 0.9);
     if (this.curName) { const n2 = this.curName; this.curName = ''; this.music(n2); }
   }
-  _load(name) {
+  _load(name, keep) {
     if (this.buffers[name]) return Promise.resolve(this.buffers[name]);
     const url = this.assets[name];
     if (!url || !this.ctx) return Promise.resolve(null);
     const bin = atob(url.slice(url.indexOf(',') + 1)), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     return this.ctx.decodeAudioData(u8.buffer).then((buf) => {
-      this.buffers[name] = buf; this.order.push(name);
-      while (this.order.length > KEEP) { const o = this.order.shift(); if (o !== name && o !== this.curName) delete this.buffers[o]; }
+      this.buffers[name] = buf;
+      // keep：短小的配音常驻缓存，不进配乐的 LRU——否则一句「有人闯寨」就会把正在放的配乐挤掉，换曲时重新解码会卡一下
+      if (!keep) { this.order.push(name); while (this.order.length > KEEP) { const o = this.order.shift(); if (o !== name && o !== this.curName) delete this.buffers[o]; } }
       return buf;
     });
   }
@@ -105,9 +106,9 @@ export class Audio {
   }
   setRain(k) { this.rainK = k; if (this.ctx) this.rainGain.gain.setTargetAtTime(0.05 * k, this.ctx.currentTime, 0.3); }
   vo(name, vol) {
-    if (!this.ctx) return;
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
     const c = this.ctx;
-    this._load(name).then((buf) => {
+    this._load(name, true).then((buf) => {
       if (!buf) return;
       const s = c.createBufferSource(); s.buffer = buf;
       const g = c.createGain(); g.gain.value = vol || 1;

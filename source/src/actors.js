@@ -14,6 +14,8 @@ export const HERO_ATK = [
   { clip: 'Sword_Regular_B', start: 0.0, speed: 1.5, hit: 0.27, dur: 0.38, cancel: 0.24, reach: 3.0, half: 1.35, dmg: 1, heavy: false },
   { clip: 'Sword_Regular_C', start: 0.42, speed: 1.25, hit: 0.655, dur: 0.6, cancel: 0.42, reach: 3.4, half: 1.7, dmg: 2, heavy: true }
 ];
+// 蓄力重击：按住「斩」蓄力、松开打出。伤害倍率按蓄力程度在 2.0–3.4 之间（见 game.js 的 _startHeavy），比第三刀打得更远更宽
+export const HERO_HEAVY = { clip: 'Sword_Regular_C', start: 0.42, speed: 1.25, hit: 0.655, dur: 0.62, cancel: 0.46, reach: 3.9, half: 1.9, dmg: 2, heavy: true };
 
 // 敌人：待机 / 移动 / 攻击（hit = 命中所在片段时间，end = 收招所在片段时间）
 export const EK = {

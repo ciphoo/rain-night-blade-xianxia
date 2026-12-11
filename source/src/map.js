@@ -7,7 +7,9 @@ import { Nav } from './nav.js';
 // 碰撞体是轴对齐矩形 {x0,z0,x1,z1,h,sight}；sight 的会挡住敌人视线
 // ============================================================
 export const HALF = 36, FORT_Z = -12, WALK = 34.4;
-export const START = { x: 0, z: 31.5 };
+export const START = { x: 0, z: 31.5 };   // 标题 / 营地时主角站的地方
+// 每局的出生点：落在离「今夜开放的撤离点」远的那一侧（东篱开 → 西南角，西径开 → 东南角），空跑撤离得横穿大半个地图
+export const SPAWNS = [{ x: -32, z: 33 }, { x: 32, z: 33 }];
 export const CONT = {
   basket: { n: '药篓', t: 1.4 }, sack: { n: '粮袋', t: 1.2 }, crate: { n: '木箱', t: 1.8 }, rack: { n: '兵器架', t: 2.0 }, jar: { n: '酒坛', t: 1.2 },
   chest: { n: '宝箱', t: 2.6 }, vault: { n: '宝库', t: 3.4 }, corpse: { n: '尸首', t: 0.9 }, boss: { n: '寨主尸首', t: 1.6 }
@@ -104,17 +106,18 @@ export class World {
     C('sack', -13, -15.2); C('basket', -13, -21.4); C('chest', 5.25, -24.3); C('vault', 14.5, -26.6, { lock: true }); C('jar', -5.25, -24.3); C('crate', 17.2, -24.4);
     for (const c of this.containers) add(c.x - 0.45, c.z - 0.45, c.x + 0.45, c.z + 0.45, 0.8, 0);
     // ---- 撤离点 ----
+    // open：今夜是否开放。每局只在东篱 / 西径里开一个（见 setOpenExtract）；寨后密道要寨主令，不受「只开一个」限制
     this.extracts = [
-      { id: 'east', n: '东篱', x: 31, z: 13, r: 2.8 },
-      { id: 'west', n: '西径', x: -31, z: -7, r: 2.8 },
-      { id: 'secret', n: '寨后密道', x: -15, z: -31, r: 2.3, need: 'token' }
+      { id: 'east', n: '东篱', x: 31, z: 13, r: 2.8, open: true },
+      { id: 'west', n: '西径', x: -31, z: -7, r: 2.8, open: true },
+      { id: 'secret', n: '寨后密道', x: -15, z: -31, r: 2.3, need: 'token', open: true }
     ];
     for (const z of [10.9, 15.1]) add(33.05, z - 0.15, 33.35, z + 0.15, 3.4, 0);
     for (const z of [-9.1, -4.9]) add(-33.35, z - 0.15, -33.05, z + 0.15, 3.4, 0);
     // ---- 敌人 ----
     const E = (kind, x, z, route, yaw) => this.spawns.push({ kind, x, z, yaw: yaw || 0, route: route || [[x, z]] });
     E('bandit', -6, 22, [[-6, 22], [5, 19]]); E('bandit', 6, 23, [[6, 23], [-5, 17]]);
-    E('archer', -17, 19.2, null, 0.6); E('bandit', 14, 26, [[14, 26], [22, 18]]); E('bandit', -24, 26, [[-24, 26], [-13, 27]]);
+    E('archer', -17, 19.2, null, 0.6); E('bandit', 14, 26, [[14, 26], [22, 18]]); E('bandit', -21, 25, [[-21, 25], [-12, 27]]);   // 西侧巡逻线往里收了 3 米：别贴着西南出生点
     E('bandit', -6, 0, [[-6, 0], [-6, -8]]); E('bandit', 0, 6, [[0, 6], [6, -2]]);
     E('archer', 17.5, 2.5, null, -1.2); E('gunner', -15, -3, [[-15, -3], [-7.5, -3.2]]);
     E('shield', 0, -10.6, [[0, -10.6], [9, -10.8]]); E('bandit', -18.5, -9, [[-18.5, -9], [-18.5, 6]]);
@@ -259,6 +262,7 @@ export class World {
     }
     // 竹子：先定出不能种的地方（官道、容器、巡逻线、出生点、撤离点）
     const keep = [{ x: START.x, z: START.z, r: 4.5 }];
+    for (const s of SPAWNS) keep.push({ x: s.x, z: s.z, r: 4.5 });
     for (const c of this.containers) keep.push({ x: c.x, z: c.z, r: 2.3 });
     for (const e of this.extracts) keep.push({ x: e.x, z: e.z, r: 5 });
     const all = this.spawns.concat(this.extra), segs = [];
@@ -322,6 +326,8 @@ export class World {
   // 新一局：容器复原
   resetContainers() { for (const c of this.containers) { c.mesh.geometry = this.contGeo[c.kind]; c.mesh.material = this.matCont; } }
   openContainer(c) { if (this.contOpen[c.kind]) c.mesh.geometry = this.contOpen[c.kind]; c.mesh.material = this.matLooted; }
+  // 今夜只开东篱 / 西径里的一个；寨后密道要寨主令，不在「只开一个」的规则里
+  setOpenExtract(id) { for (const x of this.extracts) x.open = x.id === id || !!x.need; this.openId = id; }
 
   // ---------------- 碰撞 / 视线 ----------------
   pushOut(o, r) {
@@ -383,8 +389,8 @@ export class World {
       D.add(L.x, L.z, L.dist * 0.45, L.r, L.g, L.b, 0.42 * f);
     }
     for (const x of this.extracts) {
-      const lock = x.need && !this.secretOpen, k = 0.75 + 0.25 * Math.sin(t * 2.4);
-      const r = lock ? 1.0 : 0.3, gg = lock ? 0.25 : 1.0, b = lock ? 0.2 : 0.5;
+      const lock = !x.open || (x.need && !this.secretOpen), wait = !!x.wait, k = 0.75 + 0.25 * Math.sin(t * 2.4);   // 今夜不开 / 要令的亮红，接应的人还没到的亮黄
+      const r = lock || wait ? 1.0 : 0.3, gg = lock ? 0.25 : wait ? 0.7 : 1.0, b = lock || wait ? 0.2 : 0.5;
       g.glows.add(x.x, 5.5, x.z, 1.5, 11, r, gg, b, 0.3 * k);
       D.add(x.x, x.z, x.r * 1.05, r, gg, b, 0.5 * k); D.add(x.x, x.z, x.r * 0.45, r, gg, b, 0.35 * k);
     }

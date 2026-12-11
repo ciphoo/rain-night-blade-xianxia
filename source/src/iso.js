@@ -37,10 +37,10 @@ export class IsoCam {
   }
 }
 
-/* 输入状态：键盘 / 浮动摇杆合成方向；斩是「按住」，闪 / 搜 / 药是「按一下」 */
+/* 输入状态：键盘 / 浮动摇杆合成方向；斩是「按下出刀、按住蓄力」，闪 / 搜 / 药 / 绝是「按一下」 */
 export class Input {
   constructor() {
-    this.ix = 0; this.iy = 0; this.atk = false; this.dash = false; this.search = false; this.heal = false;
+    this.ix = 0; this.iy = 0; this.atk = false; this.atkPressed = false; this.dash = false; this.search = false; this.heal = false; this.ult = false;
     this.keys = {}; this.stick = { on: false, id: -1, x0: 0, y0: 0, dx: 0, dy: 0 };
     this.mouse = { x: 0, y: 0, down: false, moved: -9 }; this.touch = false; this.t = 0;
   }
