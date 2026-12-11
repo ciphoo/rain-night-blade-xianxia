@@ -24,7 +24,8 @@ export class Audio {
     this.comp.threshold.value = -14; this.comp.knee.value = 18; this.comp.ratio.value = 5; this.comp.attack.value = 0.004; this.comp.release.value = 0.18;
     this.master = c.createGain(); this.master.gain.value = this.muted ? 0 : 0.9;
     this.master.connect(this.comp); this.comp.connect(c.destination);
-    this.musLP = c.createBiquadFilter(); this.musLP.type = 'lowpass'; this.musLP.frequency.value = 18000; this.musLP.Q.value = 0.5;
+    this.musTop = Math.min(18000, (c.sampleRate || 48000) / 2);   // 采样率 32k 时奈奎斯特是 16k，写死 18000 会被浏览器夹住并告警
+    this.musLP = c.createBiquadFilter(); this.musLP.type = 'lowpass'; this.musLP.frequency.value = this.musTop; this.musLP.Q.value = 0.5;
     this.musGain = c.createGain(); this.musGain.gain.value = this.musicVol;
     this.musGain.connect(this.musLP); this.musLP.connect(this.master);
     this.sfxGain = c.createGain(); this.sfxGain.gain.value = 0.8; this.sfxGain.connect(this.master);
@@ -101,7 +102,7 @@ export class Audio {
     if (!this.ctx || Math.abs(k - this.slowK) < 0.02) return;
     this.slowK = k;
     const t = this.ctx.currentTime;
-    this.musLP.frequency.setTargetAtTime(18000 * Math.pow(0.035, k), t, 0.05);
+    this.musLP.frequency.setTargetAtTime(this.musTop * Math.pow(0.035, k), t, 0.05);
     if (this.cur) this.cur.s.playbackRate.setTargetAtTime(1 - 0.22 * k, t, 0.06);
   }
   setRain(k) { this.rainK = k; if (this.ctx) this.rainGain.gain.setTargetAtTime(0.05 * k, this.ctx.currentTime, 0.3); }

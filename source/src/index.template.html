@@ -87,6 +87,8 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 #bHeal{right:36px;bottom:120px;width:60px;height:60px;font-size:21px!important}
 #bHeal i{position:absolute;right:3px;bottom:1px;font-size:12px;font-style:normal;color:var(--gold)}
 #bBag{right:0;bottom:198px;width:52px;height:52px;font-size:19px!important}
+/* 小屏横屏（≤380 高，如 568×320 / 667×375）：默认位置「囊」会压住右上角小地图的墨迹，往左下挪到「搜」上方 */
+@media (max-height:380px){#bBag{right:120px;bottom:170px}}
 #bUlt{right:204px;bottom:0;width:64px;height:64px;font-size:22px!important;opacity:.4}
 #bUlt.ready{opacity:1;border-color:#bfe6ff;box-shadow:0 0 18px rgba(120,190,255,.95);animation:pulse .9s infinite}
 

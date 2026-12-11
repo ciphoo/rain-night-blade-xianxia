@@ -152,7 +152,7 @@ export class UI {
   }
   showRaid() {
     show($('title'), false); show($('camp'), false); show($('result'), false); show($('pauseBox'), false); show($('bagPanel'), false);
-    show($('hud'), true); this._syncInputMode(); this._disarm();
+    show($('hud'), true); this._syncInputMode(); this._orient(); this._disarm();
     this.bagOpen = false; this.bagSel = -1; this.bagDirty = true; this._nearC = null;
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._cd = -1;
     this._qi = -1; this._ch = -1; this._bhp = -1; this._bpo = -1; this._bossOn = false; show($('boss'), false);

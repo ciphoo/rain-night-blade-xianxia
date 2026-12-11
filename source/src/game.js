@@ -26,7 +26,7 @@ const EN = {
   shield: { sight: 9, speed: 3.7, walk: 1.3, dmg: 18, hp: 78, name: '盾卫' },
   archer: { sight: 12.5, speed: 3.4, walk: 1.4, dmg: 13, hp: 28, name: '弓手' },
   gunner: { sight: 11, speed: 3.4, walk: 1.4, dmg: 22, hp: 42, name: '火罐手' },
-  boss: { sight: 13, speed: 3.3, walk: 1.4, dmg: 24, hp: 900, name: '黑风寨主' }
+  boss: { sight: 13, speed: 3.3, walk: 1.4, dmg: 24, hp: 1500, name: '黑风寨主' }
 };
 // ---- 战斗增强的数值 ----
 const QI_MAX = 100;                                              // 内劲槽：攒满可放一次绝技
@@ -40,7 +40,7 @@ const ULT_HIT_T = 0.3, ULT_DUR = 0.5, ULT_INV = 0.5;             // 绝技：起
 const mmss = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const DOWN_HITS = 3;                                             // 倒地期间最多再挨几下，超过就受身反扑
 const EX_OPEN_AT = 60;                                           // 接应的人多久到：撤离点在此之前不开
-const BOSS_POISE = 14, BOSS_STAGGER_T = 1.7;                     // 寨主架势：打空就露出破绽
+const BOSS_POISE = 24, BOSS_STAGGER_T = 1.7;                     // 寨主架势：打空就露出破绽（连点出刀约 5 秒打空一次）
 const NIGHT_HEMI = new THREE.Color(0x4a6a8c), DAWN_HEMI = new THREE.Color(0xb49a86), NIGHT_FOG = new THREE.Color(0x0a1520), DAWN_FOG = new THREE.Color(0x3e3836);
 
 export class Game {
