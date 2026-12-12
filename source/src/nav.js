@@ -3,16 +3,21 @@
 // ============================================================
 export class Nav {
   constructor(half, solids, rad) {
-    this.half = half; const n = this.n = half * 2;
+    this.half = half; const n = this.n = half * 2; this.rad = rad;
     this.block = new Uint8Array(n * n);
+    this.rebuild(solids);
+    this.g = new Float32Array(n * n); this.f = new Float32Array(n * n); this.from = new Int32Array(n * n); this.mark = new Uint32Array(n * n); this.stamp = 0; this.heap = [];
+  }
+  // 每局换布局后重新铺一遍阻挡格（网格尺寸不变，缓冲区复用）
+  rebuild(solids) {
+    const half = this.half, n = this.n, rad = this.rad, block = this.block;
     for (let iz = 0; iz < n; iz++) for (let ix = 0; ix < n; ix++) {
       const x = ix - half + 0.5, z = iz - half + 0.5;
       let b = 0;
       if (Math.abs(x) > half - 1.2 || Math.abs(z) > half - 1.2) b = 1;
       else for (const s of solids) { if (x > s.x0 - rad && x < s.x1 + rad && z > s.z0 - rad && z < s.z1 + rad) { b = 1; break; } }
-      this.block[iz * n + ix] = b;
+      block[iz * n + ix] = b;
     }
-    this.g = new Float32Array(n * n); this.f = new Float32Array(n * n); this.from = new Int32Array(n * n); this.mark = new Uint32Array(n * n); this.stamp = 0; this.heap = [];
   }
   cell(x, z) { const n = this.n, h = this.half, ix = Math.floor(x + h), iz = Math.floor(z + h); return (ix < 0 || iz < 0 || ix >= n || iz >= n) ? -1 : iz * n + ix; }
   walk(x, z) { const c = this.cell(x, z); return c >= 0 && !this.block[c]; }

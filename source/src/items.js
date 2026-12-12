@@ -44,9 +44,9 @@ export const LOOT = {
   corpse: [['coin', 0.4], ['silver', 0.12], ['salve', 0.1], ['ration', 0.08], ['key', 0.04]],
   boss: [['ingot', 1], ['jade', 0.8], ['scroll', 0.5], ['pill', 0.6]]   // 寨主令不在表里：rollLoot 会把概率截到 0.96，抽不到就白杀，改为击杀时必掉（见 game.js _kill）
 };
-export function rollLoot(kind, mul) {
-  const out = [];
-  for (const [id, p] of LOOT[kind]) if (Math.random() < Math.min(0.96, p * (mul || 1))) out.push(id);
+export function rollLoot(kind, mul, zoneK) {
+  const out = [], zk = zoneK || 1;
+  for (const [id, p] of LOOT[kind]) if (Math.random() < Math.min(0.96, p * (mul || 1) * (ITEMS[id].r >= 2 ? zk : 1))) out.push(id);
   if (!out.length) out.push(LOOT[kind][0][0]);
   return out;
 }
@@ -73,7 +73,7 @@ export class Bag {
 const KEY = 'rainblade25d.v1';
 const BAD_KEY = KEY + '.bad';
 export function defaultMeta() {
-  return { v: 1, silver: 0, stash: [], bag: ['salve', 'salve', 'ration', 'ration'], equip: { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }, up: { hp: 0, atk: 0, dash: 0, trade: 0 }, bagRows: 4, st: { raids: 0, out: 0, dead: 0, kills: 0, best: 0 } };
+  return { v: 1, silver: 0, stash: [], bag: ['salve', 'salve', 'ration', 'ration'], equip: { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }, up: { hp: 0, atk: 0, dash: 0, trade: 0 }, bagRows: 4, st: { raids: 0, out: 0, dead: 0, kills: 0, best: 0 }, tal: [null, null, null], talSpent: 0, lim: { c: -1, sold: [] } };
 }
 /* 最近一次读档的结果，营地页据此提示：
    bad = 整档作废（原始串已备份到 rainblade25d.v1.bad，并回退默认档）；dropped = 就地剔除了几件不认识的物品；tokenSilver = 旧存档里的寨主令折成的银两 */
@@ -104,6 +104,11 @@ function repairMeta(raw) {
   for (const k of ['hp', 'atk', 'dash', 'trade']) m.up[k] = raw.up[k];
   for (const k of ['raids', 'out', 'dead', 'kills', 'best']) m.st[k] = Math.max(0, Math.floor(raw.st[k]));
   m.bagRows = Math.min(7, Math.max(4, Math.floor(raw.bagRows)));
+  // 第三批新加的字段：老存档没有、或写坏了，就静默补默认值（不算「修过」，不弹提示、不备份）
+  m.tal = [null, null, null];
+  if (Array.isArray(raw.tal)) for (let i = 0; i < 3; i++) { const id = raw.tal[i]; if (typeof id === 'string' && TALENTS[i].some((x) => x.id === id)) m.tal[i] = id; }
+  m.talSpent = isNum(raw.talSpent) ? Math.max(0, Math.floor(raw.talSpent)) : 0;
+  m.lim = isObj(raw.lim) && isNum(raw.lim.c) && Array.isArray(raw.lim.sold) ? { c: Math.floor(raw.lim.c), sold: raw.lim.sold.filter(known).slice(0, 8) } : { c: -1, sold: [] };
   // 寨主令不再跨局：旧存档里带在身上的，按卖价折成银两
   let tokenSilver = 0;
   for (const w of ['bag', 'stash']) { const n = m[w].length; m[w] = m[w].filter((id) => id !== 'token'); tokenSilver += (n - m[w].length) * sellPrice(m, 'token'); }
@@ -129,9 +134,15 @@ export function loadMeta() {
 }
 export function saveMeta(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* 隐私模式下存不了就算了 */ } }
 export function resetMeta() { try { localStorage.removeItem(KEY); } catch (e) { /* 同上 */ } return loadMeta(); }
-export function bagOf(m) { const b = new Bag(6, m.bagRows); for (const id of m.bag) b.add(id); return b; }
+export function rowsOf(m) { return m.bagRows + (m.tal && m.tal[0] === 'hand' ? 1 : 0); }
+export function bagOf(m) { const b = new Bag(6, rowsOf(m)); for (const id of m.bag) b.add(id); return b; }
 export function flushBag(m, b) { m.bag = b.items.map((i) => i.id); }
-export function sellPrice(m, id) { const d = ITEMS[id]; return d ? Math.round(d.v * (0.6 + 0.1 * m.up.trade)) : 0; }
+export function sellPrice(m, id) {
+  const d = ITEMS[id]; if (!d) return 0;
+  let p = d.v * (0.6 + 0.1 * m.up.trade);
+  if (d.c === 'val') { if (m.tal && m.tal[2] === 'fence') p *= 1.15; p *= marketOf(m).k(id); }
+  return Math.round(p);
+}
 export function buyPrice(id) { const d = ITEMS[id]; return d ? Math.round(d.v * 1.5) : 0; }
 export function sell(m, id, where) { const a = m[where], i = a.indexOf(id); if (i < 0 || !known(id)) return false; a.splice(i, 1); m.silver += sellPrice(m, id); return true; }
 export function sellAll(m) { let n = 0, v = 0; m.stash = m.stash.filter((id) => { if (known(id) && ITEMS[id].c === 'val') { n++; v += sellPrice(m, id); return false; } return true; }); m.silver += v; return { n, v }; }
@@ -151,7 +162,7 @@ export const UPG = [
 export function upgrade(m, id) { const u = UPG.find((k) => k.id === id), lv = m.up[id]; if (!u || lv >= u.cost.length || m.silver < u.cost[lv]) return false; m.silver -= u.cost[lv]; m.up[id]++; return true; }
 /* 把一组物品按顺序放进一只新行囊，返回放不下的 id（空数组 = 全部放得下）。
    营地里的行囊是「id 数组」，放不下的东西会留在数据里却在格子上看不见，所以凡是往 m.bag 塞东西之前都先问一遍这个 */
-export function unplaced(m, ids) { const b = new Bag(6, m.bagRows), out = []; for (const id of ids) if (!b.add(id)) out.push(id); return out; }
+export function unplaced(m, ids) { const b = new Bag(6, rowsOf(m)), out = []; for (const id of ids) if (!b.add(id)) out.push(id); return out; }
 /* 装备：成功返回 true；失败返回一句给玩家看的原因（不做任何改动） */
 export function equip(m, id, from) {
   const d = ITEMS[id], a = m[from], i = a.indexOf(id); if (!d || i < 0) return '没有这件东西';
@@ -178,12 +189,90 @@ export function move(m, id, from, to) {
   a.splice(i, 1); m[to].push(id); return true;
 }
 export function usePack(m, id) { if (!known(id) || ITEMS[id].c !== 'pack') return false; const i = m.stash.indexOf(id); if (i < 0 || m.bagRows >= 7) return false; m.stash.splice(i, 1); m.bagRows++; return true; }
-/* 主角属性（装备 + 营帐 + 秘籍） */
+/* ---------- 天赋：三层，每层刀 / 影 / 盗三选一（互斥）。修习扣银两，洗点退六成 ---------- */
+export const TALENT_COST = [600, 1500, 3500];
+export const TALENTS = [
+  [{ id: 'edge', k: '刀', n: '重刃', d: '蓄力重击伤害 +25%' }, { id: 'light', k: '影', n: '轻身', d: '闪避冷却 -15%' }, { id: 'hand', k: '盗', n: '巧手', d: '行囊 +1 行' }],
+  [{ id: 'chain', k: '刀', n: '连环', d: '连招第三刀伤害 +40%' }, { id: 'hide', k: '影', n: '匿迹', d: '敌人察觉你的速度 -25%' }, { id: 'greed', k: '盗', n: '贪心', d: '每处容器 20% 机会多摸一件' }],
+  [{ id: 'blood', k: '刀', n: '饮血', d: '暴击时回 4 点气血' }, { id: 'shadow', k: '影', n: '残影', d: '极限闪避的子弹时间 +0.35 秒' }, { id: 'fence', k: '盗', n: '销赃', d: '财货卖价 +15%' }]
+];
+export function learnTalent(m, tier, id) {
+  if (!TALENTS[tier] || !Array.isArray(m.tal) || m.tal[tier]) return false;
+  if (!TALENTS[tier].some((x) => x.id === id) || m.silver < TALENT_COST[tier]) return false;
+  m.silver -= TALENT_COST[tier]; m.tal[tier] = id; m.talSpent = (m.talSpent || 0) + TALENT_COST[tier];
+  return true;
+}
+/* 洗点：退六成。成功返回 true；失败返回一句给玩家看的原因（不做任何改动） */
+export function respecTalents(m) {
+  if (!Array.isArray(m.tal) || !m.tal.some((x) => x)) return '还没有学任何天赋';
+  if (m.tal[0] === 'hand' && unplaced(m, m.bag).length) return '行囊最下面一行还有东西，先腾出来再洗点';
+  m.silver += Math.round((m.talSpent || 0) * 0.6); m.tal = [null, null, null]; m.talSpent = 0;
+  return true;
+}
+/* 秘籍套装：两本凑齐才有的额外效果 */
+export const SETS = [{ a: 'c_step', b: 'c_night', n: '来去无踪', d: '敌人察觉你的速度再 -25%' }, { a: 'c_breath', b: 'c_blade', n: '生生刀意', d: '暴击时回 4 点气血' }];
+
+/* ---------- 行情：每两趟换一次。两种财货紧俏（卖价 ×1.35），两种滞销（×0.75），其余不动 ---------- */
+const VALS = ['coin', 'silver', 'ingot', 'jade', 'scroll', 'pearl'];
+const mrand = (n) => { let a = (n ^ 0x9E3779B9) >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const cycleOf = (m) => Math.floor((m.st.raids || 0) / 3);
+export function marketOf(m) {
+  const R = mrand(Math.floor((m.st.raids || 0) / 2) * 7919 + 17), ids = VALS.slice();
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)), q = ids[i]; ids[i] = ids[j]; ids[j] = q; }
+  const hot = ids.slice(0, 2), slow = ids.slice(2, 4);
+  return { hot, slow, k: (id) => (hot.indexOf(id) >= 0 ? 1.35 : slow.indexOf(id) >= 0 ? 0.75 : 1) };
+}
+/* ---------- 限量货：每三趟换一批，每样只有一件，比行商平时便宜 ---------- */
+const LOTS = [['pill', 1.2], ['c_hand', 1.2], ['c_night', 1.2], ['c_step', 1.2], ['c_breath', 1.2], ['c_blade', 1.2], ['ring', 1.15], ['zhanma', 1.1]];
+export function shopOf(m) {
+  const c = cycleOf(m);
+  if (!isObj(m.lim) || m.lim.c !== c || !Array.isArray(m.lim.sold)) m.lim = { c, sold: [] };   // 换了一批：已售清零
+  const R = mrand(c * 104729 + 31), ids = LOTS.slice();
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)), q = ids[i]; ids[i] = ids[j]; ids[j] = q; }
+  return ids.slice(0, 4).map((l) => ({ id: l[0], price: Math.round(ITEMS[l[0]].v * l[1]), left: m.lim.sold.indexOf(l[0]) >= 0 ? 0 : 1 }));
+}
+export function buyLimited(m, id) {
+  const lot = shopOf(m).find((l) => l.id === id);
+  if (!lot || lot.left <= 0 || m.silver < lot.price) return false;
+  m.silver -= lot.price; m.lim.sold.push(id); m.stash.push(id);
+  return true;
+}
+/* ---------- 易货：拿财货直接换行商手里的货，不经银两。每三趟换三样 ---------- */
+const BARTER = [
+  { give: 'coin', n: 2, get: 'salve' }, { give: 'silver', n: 2, get: 'key' }, { give: 'ingot', n: 1, get: 'focus' },
+  { give: 'jade', n: 1, get: 'pill' }, { give: 'scroll', n: 1, get: 'c_hand' }, { give: 'pearl', n: 1, get: 'goose' }
+];
+export function barterOf(m) {
+  const R = mrand(cycleOf(m) * 1299709 + 7), ids = BARTER.slice();
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(R() * (i + 1)), q = ids[i]; ids[i] = ids[j]; ids[j] = q; }
+  return ids.slice(0, 3);
+}
+export function barter(m, give, get) {
+  const o = barterOf(m).find((b) => b.give === give && b.get === get); if (!o) return false;
+  const have = m.stash.filter((id) => id === give).length + m.bag.filter((id) => id === give).length;
+  if (have < o.n) return false;
+  let need = o.n;
+  const take = (arr) => { for (let i = arr.length - 1; i >= 0 && need > 0; i--) if (arr[i] === give) { arr.splice(i, 1); need--; } };
+  take(m.stash); take(m.bag);
+  m.stash.push(get);
+  return true;
+}
+
+/* 主角属性（装备 + 营帐 + 秘籍 + 天赋） */
 export function statsOf(m) {
   // 读档已经逐字段校验过；这里再兜一层「装备 id 不认识」，免得单点坏数据把属性算成 NaN
   const w = isKind(m.equip.weapon, 'weapon') ? ITEMS[m.equip.weapon] : ITEMS.cleaver, a = isKind(m.equip.armor, 'armor') ? ITEMS[m.equip.armor] : ITEMS.cloth;
-  const s = { dmg: w.dmg * (1 + 0.1 * m.up.atk), crit: 0.06 + (w.crit || 0), red: a.red, slow: (w.slow || 0) + (a.slow || 0), maxHp: 100 + 15 * m.up.hp, dashK: 1 - 0.12 * m.up.dash, searchK: 1, sight: 1, regen: 0 };
+  const s = { dmg: w.dmg * (1 + 0.1 * m.up.atk), crit: 0.06 + (w.crit || 0), red: a.red, slow: (w.slow || 0) + (a.slow || 0), maxHp: 100 + 15 * m.up.hp, dashK: 1 - 0.12 * m.up.dash, searchK: 1, sight: 1, regen: 0,
+    notice: 1, heavyK: 1, comboK: 1, perfSlow: 0, critHeal: 0, greedy: 0, sets: [] };   // notice：察觉速度倍率；heavyK / comboK：蓄力重击 / 第三刀伤害倍率；perfSlow：极限闪避子弹时间加成；critHeal：暴击回血；greedy：多摸一件的概率
   for (const id of m.equip.charm) { const f = isKind(id, 'charm') && ITEMS[id].fx; if (!f) continue; if (f.dash) s.dashK *= f.dash; if (f.hp) s.maxHp += f.hp; if (f.regen) s.regen += f.regen; if (f.crit) s.crit += f.crit; if (f.search) s.searchK *= f.search; if (f.sight) s.sight *= f.sight; }
+  // 秘籍套装
+  const has = (id) => m.equip.charm.indexOf(id) >= 0;
+  for (const st of SETS) if (has(st.a) && has(st.b)) { s.sets.push(st.n); if (st.n === '来去无踪') s.notice *= 0.75; else s.critHeal += 4; }
+  // 天赋
+  const tal = Array.isArray(m.tal) ? m.tal : [];
+  if (tal[0] === 'edge') s.heavyK = 1.25; else if (tal[0] === 'light') s.dashK *= 0.85;
+  if (tal[1] === 'chain') s.comboK = 1.4; else if (tal[1] === 'hide') s.notice *= 0.75; else if (tal[1] === 'greed') s.greedy = 0.2;
+  if (tal[2] === 'blood') s.critHeal += 4; else if (tal[2] === 'shadow') s.perfSlow = 0.35;
   s.speed = 6.2 * (1 - s.slow); s.dashCd = 1.4 * s.dashK;
   return s;
 }

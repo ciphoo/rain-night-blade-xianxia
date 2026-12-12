@@ -48,7 +48,8 @@ export class Builder {
     const m = new THREE.Matrix4().makeRotationY(R() * 6.28); m.setPosition(x, y, z);
     return this.add(g, color, m);
   }
-  build(mat, shadow) { const mesh = new THREE.Mesh(mergeGeometries(this.g, false), mat); mesh.castShadow = shadow !== false; mesh.receiveShadow = true; return mesh; }
+  geometry() { return mergeGeometries(this.g, false); }
+  build(mat, shadow) { const mesh = new THREE.Mesh(this.geometry(), mat); mesh.castShadow = shadow !== false; mesh.receiveShadow = true; return mesh; }
 }
 
 function sway(mat, uTime, amp, bands) {

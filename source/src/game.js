@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { Actor, HERO_ATK, HERO_HEAVY, EK } from './actors.js';
 import { Trail, Stains } from './fx.js';
 import { RIGHT, FWD } from './iso.js';
-import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack } from './items.js';
-import { CONT, START, SPAWNS, FORT_Z } from './map.js';
+import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter } from './items.js';
+import { CONT, START, FORT_Z } from './map.js';
+import { genLayout, ZONE_K, zoneOf } from './layout.js';
 
 // ============================================================
 // 一局：营地 → 夜探（搜刮 / 战斗 / 撤离）→ 结算
@@ -16,10 +17,12 @@ export const angDiff = (a, b) => { let d = (b - a) % TAU; if (d > Math.PI) d -= 
 const turnTo = (a, b, k) => a + angDiff(a, b) * k;
 const COL = { slash: [0.75, 0.9, 1.0], blood: [0.5, 0.02, 0.02], spark: [1.0, 0.8, 0.45], ink: [0.02, 0.03, 0.05], dust: [0.35, 0.42, 0.5], fire: [1.0, 0.5, 0.15] };
 
+// tokens：同时允许上前进攻的近战人数；volley：远程齐射的错开间隔（秒）；fetch：打多久后派人搬救兵（0 = 不派）
+// lead：弓手预判走位的提前量（负数 = 瞄身后）；potLead：火罐落点的提前量；reinfAt：时限剩多少秒时增援赶到；wave2：第二波增援的延迟（0 = 没有）
 export const DIFF = [
-  { id: 'tan', n: '探', d: '敌人较弱、眼神不济。适合初次踩点。', time: 540, hp: 0.8, dmg: 0.7, sight: 0.85, extra: 0, loot: 0.9 },
-  { id: 'chuang', n: '闯', d: '黑风寨的寻常戒备。', time: 450, hp: 1.0, dmg: 1.0, sight: 1.0, extra: 0, loot: 1.0 },
-  { id: 'jie', n: '劫', d: '寨中加派了人手，货也更值钱。天亮得早。', time: 390, hp: 1.25, dmg: 1.3, sight: 1.1, extra: 5, loot: 1.35 }
+  { id: 'tan', n: '探', d: '敌人较弱、眼神不济，弓手总瞄你身后。适合初次踩点。', time: 540, hp: 0.8, dmg: 0.7, sight: 0.85, extra: 0, loot: 0.9, tokens: 1, volley: 0.9, fetch: 0, lead: -0.3, potLead: 0.3, reinfAt: 45, reinfN: 3, wave2: 0, corpse: false },
+  { id: 'chuang', n: '闯', d: '黑风寨的寻常戒备：两人上前、其余绕后，打久了会搬救兵。', time: 450, hp: 1.0, dmg: 1.0, sight: 1.0, extra: 0, loot: 1.0, tokens: 2, volley: 0.55, fetch: 6, lead: 0, potLead: 0.5, reinfAt: 60, reinfN: 4, wave2: 0, corpse: false },
+  { id: 'jie', n: '劫', d: '寨中加派了人手：见了尸首就拉警报，弓手预判走位，增援堵撤离点还有第二波。货更值钱，天亮得早。', time: 390, hp: 1.25, dmg: 1.3, sight: 1.1, extra: 5, loot: 1.35, tokens: 3, volley: 0.35, fetch: 3.5, lead: 0.6, potLead: 0.9, reinfAt: 60, reinfN: 5, wave2: 30, corpse: true }
 ];
 const EN = {
   bandit: { sight: 10, speed: 4.5, walk: 1.5, dmg: 14, hp: 46, name: '刀客' },
@@ -53,7 +56,8 @@ export class Game {
     this.diff = DIFF[1]; this.enemies = []; this.containers = []; this.shots = []; this.pots = []; this.got = [];
     this.stat = { kills: 0, looted: 0, value: 0, hurt: 0 }; this.timeLeft = 0; this.raidT = 0; this.exT = 0; this.ex = null; this.near = null;
     this.thunderT = 9; this.thunderSfx = 0; this.result = null; this.resultShown = false; this.tips = {};
-    this.campMsg = ''; this.barkT = 0; this.spawn = SPAWNS[0]; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
+    this.campMsg = ''; this.barkT = 0; this.spawn = { x: -32, z: 33 }; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
+    this.raidNo = 0; this.tacT = 0; this.fetches = 0; this.patrol = null; this.fire = null; this.wave2T = 0; this.layout = null;
     this._mkPools(); this._makeHero(); this._mkCones();
     this._parkHero();
   }
@@ -61,7 +65,8 @@ export class Game {
   // ---------------- 对象池 ----------------
   _mkPools() {
     this.pool = { bandit: [], archer: [], gunner: [], shield: [], boss: [] };
-    for (const [k, n] of [['bandit', 18], ['archer', 6], ['gunner', 4], ['shield', 5], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
+    // 池子按「每局同时在场的最大编制」预留（含巡夜队与「劫」的加派）；增援是后加的，不够时现建
+    for (const [k, n] of [['bandit', 31], ['archer', 9], ['gunner', 5], ['shield', 7], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
     this.arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 1.1);
     this.arrowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.5, 0.7) });
     this.arrowMatMine = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 2.0, 3.0) });
@@ -133,6 +138,8 @@ export class Game {
       dead: false, deadT: 0, flash: 0, kx: 0, kz: 0, warn: null, hitDone: false, T: 0, rec: 0, restT: 1, atk: '', chain: 0, phase: 1,
       jx: 0, jz: 0, sx: 0, sz: 0, hitN: 0, down: false, up: false, corpse: null, blockT: 0, downHits: 0, armorT: 0,
       poise: BOSS_POISE, poiseMax: BOSS_POISE, poiseT: 0,
+      // 协同：sq 所属小队 / tok 进攻令牌 / flank 包围位 / post 远程站位 / guard 掩护位 / fightT 已交战多久
+      sq: null, tok: false, flank: null, post: null, guard: null, fightT: 0, flankFirst: 0, invest: false, volleyT: -9, fetched: false, scanT: Math.random() * 0.5, lantern: false,
       trail: kind === 'boss' ? new Trail(this.gfx.scene, [1.0, 0.45, 0.25], 16) : null, trailOn: false, pt: new THREE.Vector3(), pb: new THREE.Vector3()
     };
     P.x = x; P.z = z; P.yaw = e.yaw; P.setFlash(0);
@@ -147,6 +154,8 @@ export class Game {
     for (const p of this.pots) this._freePot(p); this.pots.length = 0;
     this.fx.clear(); this.stains.clear(); this.world.resetContainers(); this.coneGeo.setDrawRange(0, 0);
     this.ex = null; this.exT = 0; this.near = null;
+    this.patrol = null; this.fire = null; this.fetches = 0; this.wave2T = 0; this.tacT = 0;
+    this.world.fire.on = false; this.world.lantern.on = false; this.world.fireLight.intensity = 0; this.world.lanternLight.intensity = 0;
   }
 
   // ---------------- 营地 ----------------
@@ -166,32 +175,52 @@ export class Game {
     else if (name === 'unequip') ok = unequip(m, a, b);
     else if (name === 'move') ok = move(m, a, b, c);
     else if (name === 'pack') ok = usePack(m, a);
+    else if (name === 'tal') ok = learnTalent(m, a, b);
+    else if (name === 'respec') { const r = respecTalents(m); ok = r === true; if (!ok) this.campMsg = r; }
+    else if (name === 'lim') ok = buyLimited(m, a);
+    else if (name === 'barter') ok = barter(m, a, b);
     else if (name === 'reset') { this.meta = resetMeta(); ok = true; }
     saveMeta(this.meta); this.stats = statsOf(this.meta); this.bag = bagOf(this.meta);
     this.audio.sfx(ok ? 'pickup' : 'block');
     return ok;
   }
-  sellValuables() {
-    const m = this.meta; let n = 0, v = 0;
-    for (const where of ['stash', 'bag']) m[where] = m[where].filter((id) => { const d = ITEMS[id]; if (!d || d.c !== 'val') return true; n++; v += sellPrice(m, id); return false; });
-    m.silver += v; saveMeta(m);
-    return { n, v };
+  // 全部变卖：fin = 这一趟的「压轴」单品（最值钱的那件财货），卖价额外 +25%
+  sellValuables(fin) {
+    const m = this.meta; let n = 0, v = 0, bonus = 0;
+    for (const where of ['stash', 'bag']) m[where] = m[where].filter((id) => { const d = ITEMS[id]; if (!d || d.c !== 'val') return true; n++; const p = sellPrice(m, id); v += p; if (id === fin) bonus = Math.round(p * 0.25); return false; });
+    m.silver += v + bonus; saveMeta(m);
+    return { n, v, bonus };
   }
 
   // ---------------- 开局 / 结算 ----------------
-  startRaid(id) {
+  startRaid(id, opt) {
     if (this.state === 'raid') return;
     const m = this.meta, w = this.world;
     this.diff = DIFF.find((d) => d.id === id) || DIFF[1];
     this.stats = statsOf(m); this.bag = bagOf(m);
     this._clearRaid();
-    // 今夜只开东篱 / 西径里的一个；出生点落在离它远的那一侧。寨后密道要寨主令（击杀必掉），不走「只开一个」也不必等接应
+    // 打点接应：掏钱让接应的人早点到（¥300 → 35 秒，¥600 → 15 秒；默认 60 秒）
+    const bribe = opt && opt.bribe ? +opt.bribe : 0;
+    if ((bribe === 300 || bribe === 600) && m.silver >= bribe) { m.silver -= bribe; saveMeta(m); this.exOpenAt = bribe === 600 ? 15 : 35; } else this.exOpenAt = EX_OPEN_AT;
+    // 每局布局：今夜开哪个撤离点由第一下随机数决定（与第二批口径一致），其余全部来自布局种子。
+    // 种子再掺上局数：即使随机数被固定（测试里就是这么做的），连开几局也不是同一张图
     const openId = Math.random() < 0.5 ? 'east' : 'west';
-    w.setOpenExtract(openId);
-    const sp = this.spawn = SPAWNS[openId === 'east' ? 0 : 1], openName = w.extracts.find((x) => x.id === openId).n;
-    this.containers = w.containers.map((c) => ({ kind: c.kind, x: c.x, z: c.z, lock: c.lock, mesh: c.mesh, loot: c.lock ? [] : rollLoot(c.kind, this.diff.loot), left: [], done: false, counted: false, isCorpse: false }));
+    const L = this.layout = genLayout(((Math.random() * 4294967296) >>> 0) ^ Math.imul(this.raidNo++, 0x9E3779B1), openId);
+    w.applyLayout(L); w.setOpenExtract(openId);
+    const sp = this.spawn = L.spawn, openName = w.extracts.find((x) => x.id === openId).n;
+    this.containers = w.containers.map((c) => ({ kind: c.kind, x: c.x, z: c.z, lock: c.lock, mesh: c.mesh, loot: c.lock ? [] : rollLoot(c.kind, this.diff.loot, ZONE_K[zoneOf(c.z)]), left: [], done: false, counted: false, isCorpse: false }));
     for (const s of w.spawns) this._spawn(s.kind, s.x, s.z, s.route, s.yaw);
-    for (let i = 0; i < this.diff.extra; i++) { const s = w.extra[i]; this._spawn(s.kind, s.x, s.z, s.route, s.yaw); }
+    for (let i = 0; i < this.diff.extra; i++) { const s = w.extra[i]; if (s) this._spawn(s.kind, s.x, s.z, s.route, s.yaw); }
+    // 随机事件：巡夜队（两人一队，前一个提灯，沿环形路线走）
+    if (L.patrol) {
+      const rt = L.patrol.route; this.patrol = [];
+      for (let i = 0; i < L.patrol.n; i++) {
+        const route = rt.map((_, k) => rt[(i + k) % rt.length]);
+        const e = this._spawn('bandit', route[0][0], route[0][1], route, 0); e.lantern = i === 0; this.patrol.push(e);
+      }
+    }
+    // 随机事件：起火点（开局只是候选，到点才被雷击中）
+    this.fire = L.fire ? { x: L.fire.x, z: L.fire.z, t: L.fire.t, on: false, left: 0 } : null;
     const h = this.hero, st = this.stats;
     h.x = sp.x; h.z = sp.z; h.y = 0; h.yaw = Math.PI; h.hp = h.maxHp = st.maxHp; h.state = 'idle'; h.stateT = 0; h.combo = 0; h.buf = 0;
     h.dashCd = 0; h.inv = 0; h.kx = h.kz = 0; h.search = null; h.haste = 0; h.fl = 0; h.calm = 9; h.overT = 0;
@@ -200,14 +229,14 @@ export class Game {
     this.input.atkPressed = false; this.input.ult = false;
     h.P.clearOver(0); h.P.play('Sword_Idle', { fade: 0, restart: true }); h.trail.cut();
     this.timeLeft = this.diff.time; this.raidT = 0; this.warned = false; this.reinf = false; this.stop = 0; this.slow = 0;
-    this.exHit = 0; this._exHint = ''; this._exHintT = 0; this.exHot = false; this.exOpenAt = EX_OPEN_AT; this.barkT = 0;
+    this.exHit = 0; this._exHint = ''; this._exHintT = 0; this.exHot = false; this.barkT = 0;
     this.got = []; this.stat = { kills: 0, looted: 0, value: 0, hurt: 0 };
     this.state = 'raid'; this.stateT = 0; this.result = null; this.resultShown = false;
     this.cam.follow(h.x, h.z, 0, true);
     this._dawn(0); this.world.secretOpen = false;
     this.audio.music('m_act0'); this.audio.setRain(1); this.audio.preload('m_boss');   // 寨主登场前先把配乐解码好，换曲时不卡
     this.ui.showRaid(); this.ui.banner('夜探黑风寨'); this.ui.zone(this.zone()); this.ui.bagDirty = true;
-    this.ui.hint(this.ui.raidHint() + '\n今夜只开「' + openName + '」· 接应的人一分钟后到', 9);
+    this.ui.hint(this.ui.raidHint() + '\n今夜只开「' + openName + '」· ' + (this.exOpenAt === EX_OPEN_AT ? '接应的人一分钟后到' : '打点了接应的人：' + this.exOpenAt + ' 秒后到'), 9);
   }
   _end(out, why) {
     if (this.state !== 'raid') return;
@@ -218,13 +247,16 @@ export class Game {
     if (out) { usedToken = !!this.bag.take('token'); flushBag(m, this.bag); m.st.out++; this.audio.music('m_ending'); this.audio.sfx('clear'); this.ui.banner('全身而退'); }   // 寨主令用掉：不带出局
     else {
       m.bag = []; m.equip = { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }; m.st.dead++;
-      this.bag = new Bag(6, m.bagRows);
+      this.bag = new Bag(6, rowsOf(m));
       if (h.state !== 'dead') { h.state = 'dead'; h.P.play('Death01', { loop: false, fade: 0.06 }); }
       this.gfx.whiteFlash = 0.3; this.audio.music('m_dead'); this.audio.sfx('dead'); this.ui.banner(why === 'dawn' ? '天亮被围' : '身死');
     }
     m.st.raids++; m.st.kills += this.stat.kills; m.st.best = Math.max(m.st.best, out ? this.stat.value : 0);
     saveMeta(m);
-    this.result = { out, why: why || '', value: this.stat.value, kills: this.stat.kills, looted: this.stat.looted, time: this.raidT, got: usedToken ? this.got.filter((id) => id !== 'token') : this.got.slice(), lost: out ? [] : lost, usedToken };
+    // 压轴：这一趟最值钱的那件财货，结算页「全部变卖」时卖价 +25%
+    const got = usedToken ? this.got.filter((id) => id !== 'token') : this.got.slice();
+    let fin = null; for (const it of this.bag.items) { const d = ITEMS[it.id]; if (d && d.c === 'val' && (!fin || d.v > ITEMS[fin].v)) fin = it.id; }   // 按此刻行囊里最值钱的那件算（丢掉的、换掉的不算）
+    this.result = { out, why: why || '', value: this.stat.value, kills: this.stat.kills, looted: this.stat.looted, time: this.raidT, got, lost: out ? [] : lost, usedToken, finale: out ? fin : null };
     for (const e of this.enemies) if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
     this.ui.bagDirty = true;
   }
@@ -264,15 +296,21 @@ export class Game {
       this.raidT += dt; this.timeLeft -= dt;
       if (this.barkT > 0) this.barkT -= dt;
       for (const x of this.world.extracts) x.wait = !x.need && x.open && this.raidT < this.exOpenAt;   // 接应的人还没到：灯是黄的
-      const tl = this.timeLeft;
+      const tl = this.timeLeft, D = this.diff;
       if (tl <= 120 && !this.warned) { this.warned = true; this.ui.banner('天将破晓'); this.audio.sfx('drum'); }
-      if (tl <= 60 && !this.reinf) { this.reinf = true; this._reinforce(); }
+      if (tl <= D.reinfAt && !this.reinf) { this.reinf = true; this._reinforce(); this.wave2T = D.wave2; }   // 「探」晚一点、人少一点；「劫」30 秒后还有第二波
+      if (this.wave2T > 0) { this.wave2T -= dt; if (this.wave2T <= 0) this._reinforce({ from: 'wave2', n: 4 }); }
+      // 随机事件：起火（雷击）——附近的敌人会过去看，岗位就空了
+      if (this.fire) { const F = this.fire; if (!F.done && this.raidT >= F.t) this._startFire(); else if (F.on) { F.left -= dt; if (F.left <= 0) { F.on = false; this.world.fire.on = false; this.world.fireLight.intensity = 0; } } }
       this._dawn(clamp(1 - tl / 150, 0, 1));
       if (tl <= 0) { this.timeLeft = 0; this._end(false, 'dawn'); }
       this._aim();
     }
     this._hero(this.hdt, rdt);
+    this._tactics(dt);
     for (const e of this.enemies) this._enemy(e, dt, rdt);
+    const lan = this.patrol && this.patrol[0];
+    this.world.lantern.on = !!(lan && !lan.dead); if (lan) { this.world.lantern.x = lan.x + Math.sin(lan.yaw) * 0.45; this.world.lantern.z = lan.z + Math.cos(lan.yaw) * 0.45; }
     this._separate();
     this._shots(dt); this._pots(dt);
     this._extract(dt);
@@ -417,7 +455,7 @@ export class Game {
   _startAtk(wx, wz, has) {
     const h = this.hero, step = h.combo, A = HERO_ATK[step], sp = h.haste > 0 ? 1.25 : 1;
     h.combo = (step + 1) % 3; h.comboStep = step;
-    h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = A.dmg; h.chargeK = 0; h.hitDone = false; h.buf = 0; h.comboT = A.dur / sp + 0.45;
+    h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = A.dmg * (step === 2 ? this.stats.comboK : 1); h.chargeK = 0; h.hitDone = false; h.buf = 0; h.comboT = A.dur / sp + 0.45;
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
@@ -446,7 +484,7 @@ export class Game {
   _startHeavy(k, wx, wz, has) {
     const h = this.hero, A = HERO_HEAVY, sp = h.haste > 0 ? 1.25 : 1;
     h.chargeT = 0; h.chargeFull = false;
-    h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = 2.0 + 1.4 * k; h.chargeK = k; h.hitDone = false; h.buf = 0; h.combo = 0; h.comboStep = 0; h.comboT = A.dur / sp + 0.45;
+    h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = (2.0 + 1.4 * k) * this.stats.heavyK; h.chargeK = k; h.hitDone = false; h.buf = 0; h.combo = 0; h.comboStep = 0; h.comboT = A.dur / sp + 0.45;
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
@@ -512,7 +550,7 @@ export class Game {
   /* 极限闪避：红圈贴到身上那一下正好在闪避的无敌帧里 —— 子弹时间 + 闪避冷却返还 + 下一刀必暴 */
   _perfectDodge() {
     const h = this.hero;
-    h.perfDone = true; this.slow = Math.max(this.slow, PERFECT_SLOW);
+    h.perfDone = true; this.slow = Math.max(this.slow, PERFECT_SLOW + this.stats.perfSlow);
     h.dashCd = 0; h.readyT = READY_T; h.inv = Math.max(h.inv, PERFECT_INV);
     this._gainQi(QI_GAIN.perfect);
     this.audio.sfx('ready'); this.gfx.radial = 0.8;
@@ -561,7 +599,7 @@ export class Game {
         this.stop = Math.max(this.stop, 0.14); this.cam.shake = Math.max(this.cam.shake, 0.6); this.gfx.impact = Math.max(this.gfx.impact, 1);
       }
       const ok = this._damage(e, dmg, nx, nz, heavy, crit, ck);
-      if (ok) { landed = true; if (!back) this._gainQi(ck > 0 ? QI_GAIN.charge : heavy ? QI_GAIN.heavy : QI_GAIN.light); }
+      if (ok) { landed = true; if (!back) this._gainQi(ck > 0 ? QI_GAIN.charge : heavy ? QI_GAIN.heavy : QI_GAIN.light); if (crit && this.stats.critHeal > 0 && h.hp < h.maxHp) { h.hp = Math.min(h.maxHp, h.hp + this.stats.critHeal); this.ui.float('+' + this.stats.critHeal, h.x, 2.2, h.z, 'heal'); } }
     }
     if (ready && landed) { h.readyT = 0; this.ui.float('必暴', h.x, 2.5, h.z, 'ready'); }
     if (ck > 0 && landed) {
@@ -683,7 +721,7 @@ export class Game {
     e.kx = nx * (heavy ? 10 : 5); e.kz = nz * (heavy ? 10 : 5);
     this.stains.add(e.x, e.z, rnd(0.8, 1.2), 26);
     // 尸首可以搜
-    e.corpse = { kind: e.kind === 'boss' ? 'boss' : 'corpse', x: e.x, z: e.z, lock: false, mesh: null, loot: rollLoot(e.kind === 'boss' ? 'boss' : 'corpse', this.diff.loot), left: [], done: false, counted: false, isCorpse: true };
+    e.corpse = { kind: e.kind === 'boss' ? 'boss' : 'corpse', x: e.x, z: e.z, lock: false, mesh: null, loot: rollLoot(e.kind === 'boss' ? 'boss' : 'corpse', this.diff.loot, ZONE_K[zoneOf(e.z)]), left: [], done: false, counted: false, isCorpse: true };
     if (e.kind === 'boss') e.corpse.loot.unshift('token');   // 寨主令必掉：掉落表的概率会被 0.96 截断，抽不到就白杀
     this.containers.push(e.corpse);
     if (e.kind === 'boss') {
@@ -726,11 +764,12 @@ export class Game {
     if (!quiet) {
       this.ui.float('!', e.x, 2.5 * e.scale, e.z, 'alert'); this.audio.sfx('drum'); this._bark('bark1');
       for (const o of this.enemies) if (!o.dead && !o.alert && o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 9) o.shout = 0.45 + Math.random() * 0.35;
-    }
+    } else e.flankFirst = 1.6 + Math.random() * 0.8;   // 被同伴喊醒的：先从侧翼绕一下再上
     if (e.kind === 'boss') { this.ui.banner('黑风寨主'); this.audio.music('m_boss'); this.audio.sfx('roar'); }
   }
   _calm(e) {
     e.alert = false; e.see = 0; e.mark = ''; e.state = 'patrol'; e.stateT = 0; e.path = null; e.wait = 0.5; e.lostT = 0; e.hunt = false;
+    e.fightT = 0; e.invest = false; e.flankFirst = 0; e.sq = null; e.tok = false; e.flank = e.post = e.guard = null;
     let bd = 1e9; e.route.forEach((p, i) => { const d = Math.hypot(p[0] - e.x, p[1] - e.z); if (d < bd) { bd = d; e.ri = i; } });
     if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
     if (e.kind === 'boss') this.audio.music('m_act0');
@@ -788,12 +827,26 @@ export class Game {
       let v = 0;
       if (vis && d < R) { const a = Math.abs(angDiff(e.yaw, toYaw)); if (a < 1.05 || d < 2.2) v = 1; else if (a < 2.0) v = 0.4; }
       if (v > 0) {
-        e.see += lerp(3.4, 0.5, d / R) * v * dt * (h.state === 'dash' ? 1.5 : 1); e.lastX = h.x; e.lastZ = h.z;
+        e.see += lerp(3.4, 0.5, d / R) * v * dt * (h.state === 'dash' ? 1.5 : 1) * this.stats.notice; e.lastX = h.x; e.lastZ = h.z;
         if (e.see > 0.45 && e.state === 'patrol') { e.state = 'sus'; e.stateT = 0; e.mark = '?'; e.wait2 = 0; this.audio.sfx('glint'); }
       } else e.see = Math.max(0, e.see - dt * 0.4);
       if (e.see >= 1) this._alert(e);
       if (e.shout > 0) { e.shout -= dt; if (e.shout <= 0) this._alert(e, true); }
+      // 「劫」：看见还没被发现的尸首就拉警报（每具尸首只触发一次）
+      if (this.diff.corpse && live) {
+        e.scanT -= dt;
+        if (e.scanT <= 0) {
+          e.scanT = 0.5;
+          for (const o of this.enemies) {
+            if (!o.dead || !o.corpse || o.foundCorpse) continue;
+            const dd = Math.hypot(o.x - e.x, o.z - e.z);
+            if (dd > R * 0.8 || (dd > 2 && Math.abs(angDiff(e.yaw, Math.atan2(o.x - e.x, o.z - e.z))) > 1.2) || !this.world.sightClear(e.x, e.z, o.x, o.z)) continue;
+            o.foundCorpse = true; this._alarm(e, o); break;
+          }
+        }
+      }
     } else {
+      e.fightT += dt; if (e.flankFirst > 0) e.flankFirst -= dt;
       if (vis) { e.lostT = 0; e.lastX = h.x; e.lastZ = h.z; } else e.lostT += dt;
       if (e.hunt) { e.huntT -= dt; if (e.huntT <= 0) { e.huntT = 1.2; e.lastX = h.x; e.lastZ = h.z; } }
       if (e.state === 'chase' && e.lostT > 4.5 && !e.hunt) { e.state = 'search'; e.stateT = 0; e.mark = '?'; e.wait2 = 0; e.path = null; }
@@ -815,8 +868,9 @@ export class Game {
       case 'sus': {
         const dd = Math.hypot(e.lastX - e.x, e.lastZ - e.z);
         if (e.stateT < 0.7) { mdx = e.lastX - e.x; mdz = e.lastZ - e.z; }
-        else if (dd > 1.6) this._goto(e, e.lastX, e.lastZ, C.walk * 1.5, dt);
+        else if (dd > 1.6) this._goto(e, e.lastX, e.lastZ, C.walk * (e.invest ? 2 : 1.5), dt);
         else { face = false; e.yaw += Math.sin(this.time * 1.7 + e.seed) * 1.2 * dt; }
+        if (e.invest) { if (e.stateT > 14) this._calm(e); break; }   // 被起火 / 尸首引开的：到地方看一阵再回岗
         if (e.see <= 0.02) { e.wait2 += dt; if (e.wait2 > 2.5) this._calm(e); } else e.wait2 = 0;
         if (e.stateT > 10) this._calm(e);
         break;
@@ -829,16 +883,24 @@ export class Game {
       }
       case 'chase': {
         if (!live) { e.state = 'search'; e.stateT = 0; break; }
-        const kind = e.kind;
+        const kind = e.kind, D = this.diff;
+        // 远程齐射错开：同队有人刚起手，其余的要等 D.volley 秒（一个人时不拦第一箭）
+        const ready = (e.cd <= 0 || e.forceAtk) && (e.forceAtk || !e.sq || this.time - e.sq.lastVolley >= D.volley);
+        const vol = () => { if (e.sq) { e.sq.lastVolley = this.time; for (const p of e.sq.m) p.volleyT = this.time; } };
+        const toPost = () => e.post && e.cd > 0.5 && Math.hypot(e.post.x - e.x, e.post.z - e.z) > 1.2;
         if (kind === 'bandit') {
-          if (vis && d < 2.8 && (e.cd <= 0 || e.forceAtk)) {
+          // 进攻令牌：同一队里最多 D.tokens 个近战能正面出手；没令牌的先去包围位，等主角背过身再偷袭
+          // back = 主角的朝向正好背对这个敌人（朝向与「敌人 → 主角」同向，夹角小于约 78°）
+          const back = Math.cos(angDiff(h.yaw, toYaw)) > 0.2, may = e.forceAtk || back || !e.sq || (e.tok && !(e.flankFirst > 0));
+          if (vis && d < 2.8 && may && (e.cd <= 0 || e.forceAtk)) {
             const A = K.atk; e.state = 'wind'; e.stateT = 0; e.T = (A.hit - A.start) / A.speed; e.rec = (A.end - A.hit) / A.speed; e.hitDone = false; e.forceAtk = false; e.hitN = 0;
             P.play(A.clip, { start: A.start, speed: A.speed, loop: false, fade: 0.1, restart: true });
             e.warn = this.fx.warnArc(e.x, e.z, e.yaw, 3.1, e.T);
             this._tip('armor', '敌人起手会霸体：红圈亮起就「闪」');
             break;
           }
-          if (vis && d < 2.1) break;
+          if (vis && d < 2.1 && may) break;
+          if (!may && e.flank) { if (Math.hypot(e.flank.x - e.x, e.flank.z - e.z) > 0.8) this._goto(e, e.flank.x, e.flank.z, C.speed * 0.92, dt); break; }
           this._goto(e, e.lastX, e.lastZ, C.speed, dt);
         } else if (kind === 'shield') {
           if (vis && d < 6.2 && (d > 2.0 || e.forceAtk) && (e.cd <= 0 || e.forceAtk)) {
@@ -848,28 +910,32 @@ export class Game {
             this._tip('armor', '敌人起手会霸体：红圈亮起就「闪」');
             break;
           }
+          // 掩护：有弓手队友时站到它前面；主角没逼近就不离开
+          if (e.guard && d > 5.5 && Math.hypot(e.guard.x - e.x, e.guard.z - e.z) > 0.9) { this._goto(e, e.guard.x, e.guard.z, C.speed, dt); break; }
           if (d > 2.3) this._goto(e, e.lastX, e.lastZ, C.speed, dt);
         } else if (kind === 'archer') {
-          if (vis && d < 13 && (e.cd <= 0 || e.forceAtk)) {
-            e.state = 'aim'; e.stateT = 0; e.T = 0.85; e.hitDone = false; e.forceAtk = false; e.hitN = 0;
+          if (vis && d < 13 && ready) {
+            e.state = 'aim'; e.stateT = 0; e.T = 0.85; e.hitDone = false; e.forceAtk = false; e.hitN = 0; vol();
             P.over('Pistol_Aim_Neutral', { loop: true, fade: 0.18 }); this.audio.sfx('draw'); this._bark('bark2');
             e.warn = this.fx.warnBox(e.x, e.z, e.yaw, 0.45, Math.min(16, d + 1.5), e.T, [1.0, 0.55, 0.2]);
             break;
           }
-          if (!vis || d > 11.5) this._goto(e, e.lastX, e.lastZ, C.speed, dt);
+          if (toPost()) this._goto(e, e.post.x, e.post.z, C.speed * 0.9, dt);   // 站到近战队友身后再放箭
+          else if (!vis || d > 11.5) this._goto(e, e.lastX, e.lastZ, C.speed, dt);
           else if (d < 5 && this.world.nav.walk(e.x - ux * 1.3, e.z - uz * 1.3)) { e.mx = -ux; e.mz = -uz; e.ms = C.speed * 0.8; }
         } else if (kind === 'gunner') {
-          if (vis && d < 13.5 && (d > 3.2 || e.forceAtk) && (e.cd <= 0 || e.forceAtk)) {
-            const A = K.atk; e.state = 'throwW'; e.stateT = 0; e.T = (A.hit - A.start) / A.speed; e.rec = (A.end - A.hit) / A.speed + 0.25; e.hitDone = false; e.forceAtk = false; e.hitN = 0;
+          if (vis && d < 13.5 && (d > 3.2 || e.forceAtk) && ready) {
+            const A = K.atk; e.state = 'throwW'; e.stateT = 0; e.T = (A.hit - A.start) / A.speed; e.rec = (A.end - A.hit) / A.speed + 0.25; e.hitDone = false; e.forceAtk = false; e.hitN = 0; vol();
             P.play(A.clip, { start: A.start, speed: A.speed, loop: false, fade: 0.1, restart: true });
-            let px = h.x + h.vx * 0.5 - e.x, pz = h.z + h.vz * 0.5 - e.z; const pl = Math.hypot(px, pz);
+            let px = h.x + h.vx * D.potLead - e.x, pz = h.z + h.vz * D.potLead - e.z; const pl = Math.hypot(px, pz);
             if (pl > 13) { px *= 13 / pl; pz *= 13 / pl; }
             e.jx = e.x + px; e.jz = e.z + pz;
             if (!this.world.nav.walk(e.jx, e.jz)) { e.jx = h.x; e.jz = h.z; }
             e.warn = this.fx.warnCircle(e.jx, e.jz, 2.6, e.T + 0.55);
             break;
           }
-          if (!vis || d > 12) this._goto(e, e.lastX, e.lastZ, C.speed, dt);
+          if (toPost()) this._goto(e, e.post.x, e.post.z, C.speed * 0.9, dt);
+          else if (!vis || d > 12) this._goto(e, e.lastX, e.lastZ, C.speed, dt);
           else if (d < 4 && this.world.nav.walk(e.x - ux * 1.3, e.z - uz * 1.3)) { e.mx = -ux; e.mz = -uz; e.ms = C.speed * 0.8; }
         } else {
           const want = e.hp < e.maxHp * 0.34 ? 3 : e.hp < e.maxHp * 0.66 ? 2 : 1;
@@ -877,6 +943,12 @@ export class Game {
           if (e.cd <= 0 && vis) { this._bossAtk(e, d, h); break; }
           if (d > 3.4) this._goto(e, e.lastX, e.lastZ, C.speed * (1 + 0.12 * (e.phase - 1)), dt);
         }
+        break;
+      }
+      case 'fetch': {
+        // 搬救兵：往寨门里跑；进了门（或跑太久）就喊来两个，自己回头接着打
+        const dd = this._goto(e, 0, -14.2, C.speed * 1.05, dt);
+        if (dd < 2 || e.stateT > 8) { this._reinforce({ from: 'fetch', n: 2, at: { x: 0, z: -14.2 } }); e.state = 'chase'; e.stateT = 0; e.path = null; e.lastX = h.x; e.lastZ = h.z; }
         break;
       }
       case 'wind': {
@@ -904,6 +976,8 @@ export class Game {
       case 'rest': { face = false; if (e.stateT >= e.restT) { e.state = 'chase'; e.stateT = 0; e.cd = rnd(1.0, 1.9); } break; }
       case 'aim': {
         face = e.stateT < e.T - 0.22;
+        // 预判：「劫」的弓手瞄你将要到的地方，「探」的弓手总瞄你身后，「闯」不预判
+        if (face && this.diff.lead) { const L = this.diff.lead * (e.T - e.stateT + d / 26); mdx = dx + h.vx * L; mdz = dz + h.vz * L; }
         if (e.warn) { e.warn.m.position.set(e.x, 0.045, e.z); e.warn.m.rotation.y = e.yaw; e.warn.m.scale.z = Math.min(16, d + 1.5); }
         if (e.stateT >= e.T) { e.state = 'loose'; e.stateT = 0; e.warn = null; P.over('Pistol_Shoot', { loop: false, fade: 0.03, restart: true }); this._shoot(e); }
         break;
@@ -978,9 +1052,85 @@ export class Game {
     if (e.ms > 0) { e.x += e.mx * e.ms * dt; e.z += e.mz * e.ms * dt; mv = e.ms; mdx = e.mx; mdz = e.mz; }
     if (face) e.yaw = turnTo(e.yaw, Math.atan2(mdx, mdz), 1 - Math.exp(-(e.alert ? 9 : 5) * dt));
     const st = e.state;
-    if (st === 'patrol' || st === 'sus' || st === 'search' || st === 'chase' || st === 'rest') this._loco(e, mv, e.alert ? 1 : 0.8);
+    if (st === 'patrol' || st === 'sus' || st === 'search' || st === 'chase' || st === 'rest' || st === 'fetch') this._loco(e, mv, e.alert ? 1 : 0.8);
     this.world.pushOut(e, e.r);
     this._sync(e, dt, rdt);
+  }
+  // ---------------- 协同：战术黑板 ----------------
+  /* 每 0.15 秒重算一次。不改状态机，只往每个敌人身上写几个「打算」：
+       tok   进攻令牌：同一队里只有离主角最近的 D.tokens 个刀客能正面出手，其余的去包围位
+       flank 包围位：主角背后那一圈上、左右交替加宽的角度
+       post  远程站位：站到近战队友身后（主角 → 近战重心方向 9 米处）
+       guard 盾卫掩护位：站到离主角最近的远程队友身前
+     另有两件全队的事：远程齐射要错开 D.volley 秒；打满 D.fetch 秒还没拿下，就派一个人回寨门搬救兵 */
+  _tactics(dt) {
+    this.tacT -= dt; if (this.tacT > 0) return; this.tacT = 0.15;
+    const act = [];
+    for (const e of this.enemies) if (!e.dead && e.alert && e.kind !== 'boss') act.push(e);
+    // 聚类：12 米内两两相连的算一队（单链）
+    const par = act.map((_, i) => i), find = (i) => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    for (let i = 0; i < act.length; i++) for (let j = i + 1; j < act.length; j++) if (Math.hypot(act[i].x - act[j].x, act[i].z - act[j].z) < 12) par[find(i)] = find(j);
+    const sqs = new Map();
+    for (let i = 0; i < act.length; i++) { const r = find(i); if (!sqs.has(r)) sqs.set(r, []); sqs.get(r).push(act[i]); }
+    for (const m of sqs.values()) this._squad(m);
+    for (const e of this.enemies) if (e.dead || !e.alert || e.kind === 'boss') { e.sq = null; e.tok = false; e.flank = e.post = e.guard = null; }
+  }
+  _squad(m) {
+    const h = this.hero, D = this.diff, nav = this.world.nav, s = { m, lastVolley: -9, fightT: 0 };
+    const melee = [], ranged = [], front = [];
+    for (const e of m) {
+      e.sq = s; if (e.volleyT > s.lastVolley) s.lastVolley = e.volleyT; if (e.fightT > s.fightT) s.fightT = e.fightT;
+      if (e.kind === 'archer' || e.kind === 'gunner') ranged.push(e); else { melee.push(e); if (e.kind === 'bandit') front.push(e); }
+    }
+    const dist = (e) => Math.hypot(e.x - h.x, e.z - h.z);
+    // 进攻令牌
+    front.sort((a, b) => dist(a) - dist(b));
+    front.forEach((e, i) => { e.tok = i < D.tokens; });
+    // 包围位：主角背后那一圈，左右交替、越排越开
+    let k = 0;
+    for (const e of front) {
+      if (e.tok) { e.flank = null; continue; }
+      const side = (k & 1) ? 1 : -1, a = h.yaw + Math.PI + side * Math.min(2.3, 0.45 + 0.4 * ((k >> 1) + 1)), nc = nav.near(h.x + Math.sin(a) * 4.4, h.z + Math.cos(a) * 4.4); k++;
+      e.flank = nc >= 0 ? nav.center(nc) : null;
+    }
+    // 远程站位：一排人错开 1.8 米；那里走不了、或被墙挡住视线就不给
+    let cx = 0, cz = 0; const src = melee.length ? melee : ranged;
+    for (const e of src) { cx += e.x; cz += e.z; } cx /= src.length; cz /= src.length;
+    let ux = cx - h.x, uz = cz - h.z; const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
+    ranged.forEach((e, i) => {
+      const off = (i - (ranged.length - 1) / 2) * 1.8, px = h.x + ux * 9 - uz * off, pz = h.z + uz * 9 + ux * off;
+      e.post = nav.walk(px, pz) && this.world.sightClear(px, pz, h.x, h.z) ? { x: px, z: pz } : null;
+    });
+    // 盾卫掩护：站到离主角最近的那个远程队友身前
+    for (const e of melee) {
+      if (e.kind !== 'shield') continue;
+      let best = null, bd = 1e9;
+      for (const r of ranged) { const d = dist(r); if (d < bd) { bd = d; best = r; } }
+      if (best && bd > 3.5) { const qx = h.x - best.x, qz = h.z - best.z, ql = Math.hypot(qx, qz) || 1; e.guard = { x: best.x + qx / ql * 2.4, z: best.z + qz / ql * 2.4 }; e.mark = '护'; }
+      else { e.guard = null; e.mark = '!'; }
+    }
+    // 搬救兵
+    if (D.fetch > 0 && this.state === 'raid' && m.length >= 2 && s.fightT > D.fetch && this.fetches < 2 && !m.some((e) => e.fetched)) {
+      let far = null, fd = -1;
+      for (const e of front) { const d = dist(e); if (d > fd && e.state === 'chase') { fd = d; far = e; } }
+      if (far) { far.fetched = true; far.tok = false; far.flank = null; far.state = 'fetch'; far.stateT = 0; far.path = null; this.fetches++; this.ui.float('搬救兵', far.x, 2.5 * far.scale, far.z, 'alert'); this._bark('bark4'); }
+    }
+  }
+  /* 随机事件：雷击起火。附近的敌人过去看，岗位就空了（烧 24 秒） */
+  _startFire() {
+    const F = this.fire, w = this.world;
+    F.on = true; F.done = true; F.left = 24; w.fire.on = true; w.fire.x = F.x; w.fire.z = F.z;
+    this.gfx.flash = 1; this.thunderSfx = 0.3; this.cam.shake = Math.max(this.cam.shake, 0.5);
+    this.fx.shock(F.x, F.z, 0.6, 6, 0.5, [1.0, 0.6, 0.25]); this.fx.burst(F.x, 0.4, F.z, 26, COL.fire, 8, 0.6, 0.3); this.fx.flash(F.x, 1.6, F.z, 0xff8030, 26, 16, 0.4);
+    this.ui.banner('雷击起火'); this.ui.hint('雷击起火：附近的敌人会过去看，岗位空出来了', 4.5);
+    for (const e of this.enemies) if (!e.dead && !e.alert && Math.hypot(e.x - F.x, e.z - F.z) < 22) { e.state = 'sus'; e.stateT = 0; e.invest = true; e.lastX = F.x; e.lastZ = F.z; e.mark = '?'; e.wait2 = 0; e.path = null; }
+  }
+  /* 「劫」：有人看见了还没被发现的尸首 —— 拉警报：发现者过去看，25 米内没警觉的都被喊醒 */
+  _alarm(e, o) {
+    this.ui.banner('尸首被发现'); this.audio.sfx('drum'); this._bark('bark4');
+    if (!e.alert) { e.state = 'sus'; e.stateT = 0; e.invest = true; e.lastX = o.x; e.lastZ = o.z; e.mark = '?'; e.wait2 = 0; e.path = null; }
+    for (const k of this.enemies) if (!k.dead && !k.alert && k !== e && Math.hypot(k.x - e.x, k.z - e.z) < 25) k.shout = 0.45 + Math.random() * 0.35;
+    this._tip('corpse', '「劫」：敌人见了尸首会拉警报 —— 把人引开再动手，或速战速决');
   }
   _tip(id, text) { if (this.tips[id]) return; this.tips[id] = true; this.ui.hint(text, 3.5); }
   _bossAtk(e, d, h) {
@@ -1100,7 +1250,9 @@ export class Game {
   _openContainer(c) {
     const h = this.hero;
     if (c.lock) { c.lock = false; this.bag.take('key'); this.ui.float('用掉铜钥匙', c.x, 2.2, c.z, 'ready'); }
-    if (!c.loot.length && !c.left.length) c.loot = rollLoot(c.kind, this.diff.loot);
+    if (!c.loot.length && !c.left.length) c.loot = rollLoot(c.kind, this.diff.loot, ZONE_K[zoneOf(c.z)]);
+    // 贪心：每处容器有 20% 机会多摸一件（每处只判一次，免得行囊满了反复翻刷出无穷财货）
+    if (this.stats.greedy > 0 && !c.greedy) { c.greedy = true; if (Math.random() < this.stats.greedy) { const x = rollLoot(c.kind, 1, ZONE_K[zoneOf(c.z)])[0]; c.loot.push(x); this.ui.float('贪心 · 多摸一件', c.x, 2.7, c.z, 'loot r' + ITEMS[x].r); } }
     const got = [], full = [];
     for (const id of c.loot.concat(c.left)) { if (this.bag.add(id)) { got.push(id); this.stat.value += ITEMS[id].v; this.got.push(id); } else full.push(id); }
     c.loot = []; c.left = full; c.done = !full.length;
@@ -1162,6 +1314,20 @@ export class Game {
     return true;
   }
 
+  /* 行囊满了：拿行囊里的第 i 件换容器里剩下的第 j 件。腾出的位置放不下就整步还原并说明原因 */
+  raidSwap(i, j) {
+    const c = this.near, it = this.bag.items[i];
+    if (this.state !== 'raid' || !c || c.done || !it || !c.left[j]) return false;
+    const snap = this.bag.items.slice(), old = it.id, id = c.left[j], dv = ITEMS[id].v - ITEMS[old].v;
+    this.bag.removeAt(i);
+    if (!this.bag.add(id)) { this.bag.items = snap; this.ui.hint(ITEMS[id].n + ' 要占 ' + (ITEMS[id].w || 1) + '×' + (ITEMS[id].h || 1) + ' 格，腾出的位置放不下', 2.2); this.audio.sfx('block'); return false; }
+    c.left.splice(j, 1, old);
+    this.stat.value += dv; const k = this.got.lastIndexOf(old); if (k >= 0) this.got[k] = id;   // 估值与清单跟着换
+    c.done = !c.left.length; if (!c.isCorpse && c.done) this.world.openContainer(c);
+    this.ui.hint('换下 ' + ITEMS[old].n + '，换上 ' + ITEMS[id].n, 1.8); this.audio.sfx('pickup'); this.ui.bagDirty = true;
+    return true;
+  }
+
   // ---------------- 撤离 / 增援 ----------------
   /* 站进撤离点时为什么读不了条（null = 可以读条） */
   _exLock(x) {
@@ -1194,17 +1360,24 @@ export class Game {
     this.exT += dt / (hot ? dur * 0.5 : dur);
     if (this.exT >= 1) { this.exT = 0; this._end(true); }
   }
-  _reinforce() {
-    const h = this.hero, n = this.diff.id === 'jie' ? 5 : 4, cands = [];
+  /* 增援。from: 'fetch' = 搬来的救兵（从寨门里出来）；'wave2' = 第二波；默认是时限到了从暗处围上来的一队。
+     「劫」的增援优先堵在今夜开放的撤离点外面 */
+  _reinforce(opt) {
+    const o = opt || {}, h = this.hero, D = this.diff, n = o.n || D.reinfN, cands = [];
+    const ex = D.id === 'jie' && !o.at ? this.world.extracts.find((x) => x.open && !x.need) : null;
+    const ok = (x, z, hide) => Math.abs(x) <= 33 && Math.abs(z) <= 33 && this.world.nav.walk(x, z) && (!hide || !this.world.sightClear(x, z, h.x, h.z));
     for (let i = 0; i < 200 && cands.length < n; i++) {
-      const a = Math.random() * TAU, r = rnd(15, 24), x = h.x + Math.sin(a) * r, z = h.z + Math.cos(a) * r;
-      if (Math.abs(x) > 33 || Math.abs(z) > 33 || !this.world.nav.walk(x, z) || this.world.sightClear(x, z, h.x, h.z)) continue;
+      const a = Math.random() * TAU; let x, z;
+      if (o.at) { const r = rnd(1, 3.4); x = o.at.x + Math.sin(a) * r; z = o.at.z + Math.cos(a) * r; }
+      else if (ex && i < 80) { const r = rnd(4, 9); x = ex.x + Math.sin(a) * r; z = ex.z + Math.cos(a) * r; }
+      else { const r = rnd(15, 24); x = h.x + Math.sin(a) * r; z = h.z + Math.cos(a) * r; }
+      if (!ok(x, z, !o.at)) continue;
       cands.push({ x, z });
     }
     for (let i = 0; i < 60 && cands.length < n; i++) { const x = -30 + Math.random() * 60, z = -30 + Math.random() * 60; if (this.world.nav.walk(x, z) && Math.hypot(x - h.x, z - h.z) > 14) cands.push({ x, z }); }
     const kinds = ['bandit', 'bandit', 'archer', 'shield', 'bandit'];
     cands.forEach((c, i) => { const e = this._spawn(kinds[i % kinds.length], c.x, c.z, [[c.x, c.z]], 0); e.hunt = true; e.alert = true; e.state = 'chase'; e.mark = '!'; e.lastX = h.x; e.lastZ = h.z; e.cd = 0.5; });
-    this.ui.banner('增援赶到'); this.audio.sfx('drum'); this.audio.vo('bark6', 0.9);
+    this.ui.banner(o.from === 'fetch' ? '救兵赶到' : o.from === 'wave2' ? '第二波增援' : '增援赶到'); this.audio.sfx('drum'); this.audio.vo('bark6', 0.9);
   }
 
   // ---------------- 视野扇形 ----------------

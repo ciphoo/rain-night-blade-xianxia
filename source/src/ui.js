@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Input } from './iso.js';
-import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState } from './items.js';
+import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, TALENT_COST, marketOf, shopOf, barterOf, SETS } from './items.js';
 import { QUALITY } from './gfx.js';
 import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
@@ -15,6 +15,7 @@ const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + 
 // 触屏设备只看主指针：Windows 上没有触摸屏的 Edge 也会报 maxTouchPoints > 0，拿它判断会让桌面玩家看到虚拟按键和触屏文案
 const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const isEq = (d) => d.c === 'weapon' || d.c === 'armor' || d.c === 'charm';
+const PAD_KEYS = ['bBag', 'bHeal', 'bSearch', 'bDash', 'bUlt', 'bAtk'];
 const descOf = (d) => d.d || '来历不明';   // 没有文案的物品（老物品 / 坏档里混进来的）不再显示字面量 undefined
 
 function chip(id, attrs, cls) {
@@ -38,6 +39,7 @@ export class UI {
     this._v = new THREE.Vector3(); this._p = { x: 0, y: 0, ok: false };
     this.floats = []; this.marks = []; this.arrows = [];
     this.tab = 'raid'; this.sel = null; this.diff = 'chuang'; this.bagOpen = false; this.bagSel = -1; this.bagDirty = true; this.abandonArmed = false;
+    this.bribe = 0; this._padT = 0; this._padLift = 0;   // 打点接应的金额；角标避让的采样计时与当前抬升量
     this.hintT = 0; this.miniT = 0; this._nearC = null;
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._lab = ''; this._cd = -1;
     const mk = $('marks');
@@ -168,10 +170,10 @@ export class UI {
   // ---------------- 营地 ----------------
   renderCamp() {
     const g = this.game, m = g.meta, st = g.stats, bag = bagOf(m);
-    const tabs = [['raid', '出战'], ['stash', '仓库'], ['trade', '行商'], ['tent', '营帐']];
+    const tabs = [['raid', '出战'], ['stash', '仓库'], ['trade', '行商'], ['tal', '天赋'], ['tent', '营帐']];
     let h = '<div class="campBox"><div class="campHead"><div class="ct">雨夜刀</div><div class="cs"><span class="sil">银 ' + m.silver + '</span>出击 ' + m.st.raids + ' · 撤离 ' + m.st.out + ' · 身死 ' + m.st.dead + '<br>斩敌 ' + m.st.kills + ' · 单趟最高 ¥' + m.st.best + '</div></div>';
     h += '<div class="tabs">' + tabs.map((t) => '<button data-act="tab" data-k="' + t[0] + '"' + (this.tab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
-    h += '<div class="campBody">' + (g.campMsg ? '<div class="campmsg">' + g.campMsg + '</div>' : '') + this._saveNote() + (this.tab === 'raid' ? this._tabRaid(m, st, bag) : this.tab === 'stash' ? this._tabStash(m, bag) : this.tab === 'trade' ? this._tabTrade(m) : this._tabTent(m)) + '</div>';
+    h += '<div class="campBody">' + (g.campMsg ? '<div class="campmsg">' + g.campMsg + '</div>' : '') + this._saveNote() + (this.tab === 'raid' ? this._tabRaid(m, st, bag) : this.tab === 'stash' ? this._tabStash(m, bag) : this.tab === 'trade' ? this._tabTrade(m) : this.tab === 'tal' ? this._tabTal(m) : this._tabTent(m)) + '</div>';
     // 出战按钮固定在底部：手机横屏下营地内容要滚动，按钮不能被滚到屏幕外
     if (this.tab === 'raid') h += '<div class="campFoot"><button class="go" data-act="go">夜探黑风寨</button></div>';
     h += '</div>';
@@ -193,6 +195,10 @@ export class UI {
     let heal = 0; for (const it of bag.items) { const d = ITEMS[it.id]; if (d.c === 'use' && d.use !== 'haste') heal++; }
     h += '<div class="lstat">气血 ' + st.maxHp + ' · 刀伤 ' + st.dmg.toFixed(1) + ' · 暴击 ' + Math.round(st.crit * 100) + '% · 减伤 ' + Math.round(st.red * 100) + '% · 闪避冷却 ' + st.dashCd.toFixed(2) + ' 秒</div>';
     h += '<div class="lstat">行囊 ' + bag.items.length + ' 件 · 占 ' + bag.used() + '/' + bag.cap() + ' 格 · 伤药 ' + heal + ' 件（去「仓库」调整）</div></div>';
+    // 打点接应：掏钱让接应的人早点到
+    h += '<div class="bribe"><div class="lt">打点接应 <span class="dim">接应的人到了，撤离点才开</span></div><div class="brow2">';
+    for (const b of [[0, '不打点', '60 秒后到'], [300, '¥300', '35 秒后到'], [600, '¥600', '15 秒后到']]) h += '<button class="br' + (this.bribe === b[0] ? ' on' : '') + '" data-act="bribe" data-k="' + b[0] + '"' + (b[0] > m.silver ? ' disabled' : '') + '>' + b[1] + '<i>' + b[2] + '</i></button>';
+    h += '</div></div>';
     h += '<div class="tip">从南边竹林摸进去，搜刮容器，在天亮前赶到撤离点（东篱 / 西径 / 寨后密道）。<br>撤离成功：行囊原样带回。身死或天亮被围：行囊与身上装备全丢。</div>';
     return h;
   }
@@ -200,6 +206,7 @@ export class UI {
     const s = this.sel;
     const slot = (t, id, sk, k) => id ? chip(id, 'data-act="slot" data-s="' + sk + '" data-k="' + k + '"', s && s.w === 'eq' && s.s === sk && s.k === k ? 'sel' : '') : empty(t);
     let h = '<div class="sec">装备</div><div class="eqRow">' + slot('兵器', m.equip.weapon, 'weapon', 0) + slot('护具', m.equip.armor, 'armor', 0) + slot('秘籍', m.equip.charm[0], 'charm', 0) + slot('秘籍', m.equip.charm[1], 'charm', 1) + '</div>';
+    h += '<div class="dim" style="margin-top:6px;line-height:1.7">' + SETS.map((s) => { const on = m.equip.charm.indexOf(s.a) >= 0 && m.equip.charm.indexOf(s.b) >= 0; return '<span' + (on ? ' class="hot"' : '') + '>套装「' + s.n + '」' + (on ? '（已凑齐）' : '') + '：' + ITEMS[s.a].n + ' + ' + ITEMS[s.b].n + ' → ' + s.d + '</span>'; }).join('<br>') + '</div>';
     h += '<div class="sec">行囊 <span class="dim">' + bag.used() + '/' + bag.cap() + ' 格 · 带入局内</span></div>' + gridHTML(bag, 'pick', s && s.w === 'bag' ? s.i : -1, 'bag') + '<div class="dim" style="text-align:center;margin-top:4px">行囊</div>';
     h += '<div class="sec">仓库 <span class="dim">' + m.stash.length + ' 件 · 身死也不会丢</span></div><div class="stash">';
     m.stash.forEach((id, i) => { h += chip(id, 'data-act="pick" data-w="stash" data-i="' + i + '"', s && s.w === 'stash' && s.i === i ? 'sel' : ''); });
@@ -223,15 +230,33 @@ export class UI {
     return '<div class="det" style="--rc:' + RAR[d.r].c + '"><div class="dn2">' + d.n + '</div><div class="dd2">' + descOf(d) + ' · 估值 ¥' + d.v + '</div>' + btns + '</div>';
   }
   _tabTrade(m) {
-    let h = '<div class="sec">买入 <span class="dim">银 ' + m.silver + '</span></div><div class="shop">';
+    const mk = marketOf(m), tag = (id) => (mk.hot.indexOf(id) >= 0 ? '<em class="hot">紧俏 ×1.35</em>' : mk.slow.indexOf(id) >= 0 ? '<em class="slow">滞销 ×0.75</em>' : '');
+    let h = '<div class="sec">行情 <span class="dim">每两趟换一次 · 只影响财货卖价</span></div><div class="mkt"><div class="mkr"><span class="hot">紧俏</span>' + mk.hot.map((id) => chip(id)).join('') + '</div><div class="mkr"><span class="slow">滞销</span>' + mk.slow.map((id) => chip(id)).join('') + '</div></div>';
+    h += '<div class="sec">限量货 <span class="dim">每三趟换一批 · 每样一件</span></div><div class="shop">';
+    for (const l of shopOf(m)) h += '<div class="si"><div class="sn">' + ITEMS[l.id].n + '</div><div class="sd">' + descOf(ITEMS[l.id]) + '</div>' + (l.left > 0 ? '<button data-act="lim" data-k="' + l.id + '"' + (m.silver < l.price ? ' disabled' : '') + '>买 ¥' + l.price + '</button>' : '<span class="dim">已售</span>') + '</div>';
+    const cnt = (id) => m.stash.filter((x) => x === id).length + m.bag.filter((x) => x === id).length;
+    h += '</div><div class="sec">易货 <span class="dim">拿财货直接换，不经银两</span></div><div class="shop">';
+    for (const b of barterOf(m)) { const have = cnt(b.give); h += '<div class="si"><div class="sn">' + ITEMS[b.give].n + ' ×' + b.n + '<div class="dim">你有 ' + have + '</div></div><div class="sd">' + tag(b.give) + ' 换 ' + ITEMS[b.get].n + '：' + descOf(ITEMS[b.get]) + '</div>' + (have >= b.n ? '<button data-act="barter" data-a="' + b.give + '" data-b="' + b.get + '">换</button>' : '<span class="dim">不够</span>') + '</div>'; }
+    h += '</div><div class="sec">买入 <span class="dim">银 ' + m.silver + '</span></div><div class="shop">';
     for (const id of BUY) h += '<div class="si"><div class="sn">' + ITEMS[id].n + '</div><div class="sd">' + descOf(ITEMS[id]) + '</div><button data-act="buy" data-k="' + id + '"' + (m.silver < buyPrice(id) ? ' disabled' : '') + '>买 ¥' + buyPrice(id) + '</button></div>';
     h += '</div><div class="sec">卖出 <button class="mini" data-act="sellAll">全卖财货</button></div><div class="shop">';
     let n = 0;
     for (const w of ['bag', 'stash']) m[w].forEach((id) => {
       const d = ITEMS[id]; if (!d) return;
-      n++; h += '<div class="si"><div class="sn">' + d.n + '<div class="dim">' + (w === 'bag' ? '行囊' : '仓库') + '</div></div><div class="sd">' + descOf(d) + '</div><button data-act="sell" data-k="' + id + '" data-w="' + w + '">卖 ¥' + sellPrice(m, id) + '</button></div>';
+      n++; h += '<div class="si"><div class="sn">' + d.n + tag(id) + '<div class="dim">' + (w === 'bag' ? '行囊' : '仓库') + '</div></div><div class="sd">' + descOf(d) + '</div><button data-act="sell" data-k="' + id + '" data-w="' + w + '">卖 ¥' + sellPrice(m, id) + '</button></div>';
     });
     return h + (n ? '</div>' : '<div class="dim">行囊和仓库里都没有可卖的东西</div>');
+  }
+  _tabTal(m) {
+    let h = '<div class="sec">天赋 <span class="dim">每层三选一 · 银 ' + m.silver + '</span></div><div class="shop">';
+    TALENTS.forEach((row, tier) => {
+      const cur = m.tal[tier], cost = TALENT_COST[tier];
+      h += '<div class="tier"><div class="tn">第' + ['一', '二', '三'][tier] + '层<i>' + (cur ? '已修习' : '修习 ¥' + cost) + '</i></div><div class="trow">';
+      for (const t of row) { const on = cur === t.id; h += '<button class="tal' + (on ? ' on' : '') + '" data-act="tal" data-k="' + t.id + '" data-t="' + tier + '"' + (!on && (cur || m.silver < cost) ? ' disabled' : '') + '><b>' + t.k + '</b>' + t.n + '<i>' + t.d + '</i></button>'; }
+      h += '</div></div>';
+    });
+    const any = m.tal.some((x) => x);
+    return h + '</div><div class="tip">修习后一直生效。洗点退六成银两。<br><button class="mini" data-act="respec"' + (any ? '' : ' disabled') + '>洗点（退 ¥' + Math.round((m.talSpent || 0) * 0.6) + '）</button></div>';
   }
   _tabTent(m) {
     let h = '<div class="sec">营帐 <span class="dim">银 ' + m.silver + '</span></div><div class="shop">';
@@ -261,11 +286,16 @@ export class UI {
       case 'sellAll': g.campAct('sellAll'); this.renderCamp(); break;
       case 'buy': g.campAct('buy', d.k); this.renderCamp(); break;
       case 'up': g.campAct('upgrade', d.k); this.renderCamp(); break;
+      case 'bribe': this.bribe = +d.k; this.renderCamp(); click(); break;
+      case 'tal': g.campAct('tal', +d.t, d.k); this.renderCamp(); break;
+      case 'respec': g.campAct('respec'); this.renderCamp(); break;
+      case 'lim': g.campAct('lim', d.k); this.renderCamp(); break;
+      case 'barter': g.campAct('barter', d.a, d.b); this.renderCamp(); break;
       case 'reset': if (window.confirm('清空存档？银两、仓库、升级都会没。')) { g.campAct('reset'); this.sel = null; this.renderCamp(); } break;
       case 'note': saveState.dismissed = true; this.renderCamp(); break;
       case 'q': if (this.on.quality) this.on.quality(d.k); this.renderCamp(); click(); break;
       case 'camp': if (this.on.camp) this.on.camp(); break;
-      case 'rsell': g.sellValuables(); if (this.on.camp) this.on.camp(); break;
+      case 'rsell': g.sellValuables(g.result && g.result.finale); if (this.on.camp) this.on.camp(); break;
       case 'resume': if (this.on.pause) this.on.pause(false); break;
       case 'abandon': {
         if (!this.abandonArmed) {   // 第一次点只是上膛：写明会丢什么，再点一次才真的弃刀
@@ -281,6 +311,7 @@ export class UI {
       case 'ruse': g.raidUse(+d.i); this.bagSel = -1; this.renderBag(); break;
       case 'rdrop': g.raidDrop(+d.i); this.bagSel = -1; this.renderBag(); break;
       case 'requip': g.raidEquip(+d.i); this.bagSel = -1; this.renderBag(); break;
+      case 'rswap': if (this.bagSel >= 0) g.raidSwap(this.bagSel, +d.i); this.bagSel = -1; this.renderBag(); break;
     }
   }
 
@@ -295,6 +326,9 @@ export class UI {
       const d = ITEMS[it.id], i = this.bagSel;
       s += '<div class="bpSel" style="--rc:' + RAR[d.r].c + '"><div class="bn">' + d.n + '</div><div class="bd">' + descOf(d) + ' · 估值 ¥' + d.v + '</div><div class="ba">' + (d.c === 'use' ? '<button data-act="ruse" data-i="' + i + '">使用</button>' : '') + (isEq(d) ? '<button data-act="requip" data-i="' + i + '">装备</button>' : '') + '<button data-act="rdrop" data-i="' + i + '">丢弃</button></div></div>';
     } else s += '<div class="bpTip">点物品：使用 / 装备 / 丢弃腾格子<br>局内不暂停，留意周围</div>';
+    // 行囊满了：这处还剩的货可以跟选中的那件对换
+    const near = g.near;
+    if (near && !near.done && near.left.length && g.state === 'raid') s += '<div class="bpSwap"><div class="dim">这处还剩 ' + near.left.length + ' 件：' + (it ? '点下面一件，换下选中的「' + d.n + '」' : '先点行囊里要换掉的那件') + '</div><div class="stash">' + near.left.map((id, j) => chip(id, 'data-act="rswap" data-i="' + j + '"')).join('') + '</div></div>';
     $('bagPanel').innerHTML = s; this.bagDirty = false;
   }
 
@@ -308,6 +342,7 @@ export class UI {
     } else {
       h += '<div class="rsub">遗失 ' + r.lost.length + ' 件，身上只剩柴刀布衣</div><div class="rlist">' + r.lost.map((id) => chip(id, '', 'lost')).join('') + (r.lost.length ? '' : '<span class="dim">还好行囊是空的</span>') + '</div>';
     }
+    if (r.out && r.finale && ITEMS[r.finale]) h += '<div class="rfin">压轴「' + ITEMS[r.finale].n + '」：现在全部变卖，这一件多卖 25%</div>';
     h += (r.out && r.got.some((id) => ITEMS[id].c === 'val') ? '<button data-act="rsell">全部变卖</button>' : '') + '<button data-act="camp">回营地</button></div>';
     $('result').innerHTML = h;
     show($('result'), true); show($('pad'), false); show($('bagPanel'), false); show($('stick'), false); this.bagOpen = false;
@@ -336,7 +371,7 @@ export class UI {
   // ---------------- 每帧 ----------------
   frame(rdt) {
     const g = this.game; if (!g) return;
-    if (g.state !== 'title' && g.state !== 'camp') this._hud(rdt);
+    if (g.state !== 'title' && g.state !== 'camp') { this._hud(rdt); this._padAvoid(rdt); }
     const F = this.floats;
     for (let i = F.length - 1; i >= 0; i--) {
       const f = F[i]; f.life -= rdt;
@@ -395,6 +430,30 @@ export class UI {
     this._marks(); this._arrows();
     this.miniT -= rdt; if (this.miniT <= 0) { this.miniT = 0.12; this._mini(); }
   }
+  /* 平台浮层（右下角的角标之类）压住虚拟按键时，把整个按键区往上抬：每 0.4 秒在 6 个键的中心与下沿采样，
+     看到不属于 #ui / #c 的元素，就按「键底 − 浮层顶 + 6」抬高（最多抬到按键区顶边）；浮层没了就复位。
+     用 bottom + CSS 变量，不动 transform（transform 会被按键命中测试另作他用） */
+  _padAvoid(rdt) {
+    this._padT -= rdt; if (this._padT > 0) return; this._padT = 0.4;
+    const pad = $('pad'), W = window.innerWidth, H = window.innerHeight; let lift = 0;
+    if (!pad.classList.contains('hide')) {
+      for (const id of PAD_KEYS) {
+        const r = $(id).getBoundingClientRect(); if (!r.width) continue;
+        const cx = r.left + r.width / 2, pts = [[cx, r.top + r.height / 2], [cx, r.bottom - 2], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]];
+        let top = 1e9;
+        for (const [x, y] of pts) {
+          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          for (const t of document.elementsFromPoint(x, y)) {
+            if (t === pad || t.id === 'c' || t === document.body || t === document.documentElement || t.closest('#ui')) continue;
+            top = Math.min(top, t.getBoundingClientRect().top);
+          }
+        }
+        if (top < 1e9) lift = Math.max(lift, r.bottom - top + 6);
+      }
+      lift = Math.min(lift, Math.max(0, pad.getBoundingClientRect().top));
+    }
+    if (lift !== this._padLift) { this._padLift = lift; pad.style.setProperty('--pad-lift', lift.toFixed(0) + 'px'); }
+  }
   _marks() {
     const g = this.game, w = this.gfx.w, h = this.gfx.h, p = this._p; let k = 0;
     for (const e of g.enemies) {
@@ -444,7 +503,7 @@ export class UI {
     c.fillStyle = 'rgba(70,84,104,0.42)'; c.fillRect(-20, -34, 40, 22);
     c.fillStyle = 'rgba(40,70,44,0.35)'; c.fillRect(-36, 10, 72, 26);
     for (const sd of g.world.solids) {
-      if (!sd.sight) continue;
+      if (!sd.sight) { if (sd.h === 1.6) { c.fillStyle = '#d9a05a'; c.fillRect(sd.x0, sd.z0, sd.x1 - sd.x0, sd.z1 - sd.z0); } continue; }   // 路障（拒马）单独标出来
       c.fillStyle = sd.h > 3 ? 'rgba(160,170,186,0.9)' : 'rgba(118,128,144,0.75)';
       c.fillRect(sd.x0, sd.z0, sd.x1 - sd.x0, sd.z1 - sd.z0);
     }

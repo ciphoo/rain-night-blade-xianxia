@@ -76,7 +76,7 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 /* ---------- 摇杆 / 按钮 ---------- */
 #stick{position:absolute;left:0;top:0;width:124px;height:124px;margin:-62px 0 0 -62px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:radial-gradient(rgba(255,255,255,.1),rgba(255,255,255,.02))}
 #knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:radial-gradient(rgba(255,255,255,.6),rgba(255,255,255,.2))}
-#pad{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom));width:270px;height:200px}
+#pad{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(20px + env(safe-area-inset-bottom) + var(--pad-lift,0px));width:270px;height:200px}
 #pad button{position:absolute;border-radius:50%;border:1px solid rgba(255,255,255,.42);background:rgba(8,12,20,.5);padding:0;touch-action:none;font-size:24px;overflow:hidden}
 #bAtk{right:0;bottom:0;width:108px;height:108px;font-size:40px!important;border-color:rgba(255,255,255,.75)!important;background:rgba(24,34,54,.6)!important}
 #bDash{right:118px;bottom:2px;width:76px;height:76px;--cd:0}
@@ -157,6 +157,33 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 .qrow{display:flex;gap:6px;flex:none}
 .qrow button{padding:7px 10px}
 .qrow button.on{border-color:var(--gold);color:#f6f1e4;background:rgba(60,48,24,.75)}
+
+/* ---------- 营地：打点 / 天赋 / 行情 ---------- */
+.bribe{margin-top:12px}
+.brow2{display:flex;gap:8px}
+.br{flex:1;padding:8px 6px;background:rgba(22,28,40,.8);border:1px solid rgba(232,201,138,.3);font-size:15px;letter-spacing:.1em}
+.br.on{border-color:var(--gold);background:rgba(60,48,24,.75)}
+.br i{display:block;font-style:normal;font-size:11px;color:#a8a090;margin-top:3px;letter-spacing:1px}
+.br:disabled{opacity:.35}
+.tier{padding:8px 10px;background:rgba(18,24,36,.7);border:1px solid rgba(255,255,255,.08)}
+.tn{font-size:13px;letter-spacing:.3em;color:#c9c0aa;margin-bottom:8px;display:flex;justify-content:space-between}
+.tn i{font-style:normal;color:var(--gold);letter-spacing:1px}
+.trow{display:flex;gap:8px}
+.tal{flex:1;padding:9px 6px;background:rgba(22,28,40,.8);border:1px solid rgba(232,201,138,.3);font-size:16px;letter-spacing:.2em;text-align:center}
+.tal b{font-weight:400;color:var(--gold);margin-right:6px;font-size:12px}
+.tal i{display:block;font-style:normal;font-size:11px;color:#a8a090;margin-top:4px;letter-spacing:0;line-height:1.5}
+.tal.on{border-color:var(--gold);background:rgba(60,48,24,.75);box-shadow:0 0 14px rgba(232,201,138,.25) inset}
+.tal:disabled{opacity:.4}
+.mkt{display:flex;gap:14px;flex-wrap:wrap}
+.mkr{display:flex;align-items:center;gap:6px}
+.mkr span{font-size:12px;letter-spacing:.2em;width:3.2em}
+.hot{color:#ff9a6a}.slow{color:#8ab4ff}
+em.hot,em.slow{font-style:normal;font-size:11px;margin-left:6px;letter-spacing:1px}
+.tip .mini{margin-top:6px}
+.tip .mini:disabled{opacity:.35}
+.bpSwap{margin-top:12px;padding:10px;background:rgba(10,14,22,.7);border:1px dashed rgba(232,201,138,.45)}
+.bpSwap .stash{margin-top:8px}
+.rfin{font-size:12px;color:var(--gold);margin-top:10px;letter-spacing:1px}
 
 /* ---------- 结算 / 暂停 ---------- */
 #result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;background:rgba(5,7,13,.74)}

@@ -6,7 +6,8 @@ import { Audio } from './audio.js';
 import { Game } from './game.js';
 import { CharLib } from './actors.js';
 import { IsoCam } from './iso.js';
-import { ITEMS } from './items.js';
+import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf } from './items.js';
+import { genLayout, validate, ZONE_K, zoneOf } from './layout.js';
 
 const canvas = document.getElementById('c');
 const gfx = new Gfx(canvas);
@@ -38,7 +39,7 @@ let paused = false;
 const wake = () => audio.resume();
 ui.on = {
   start: () => { wake(); audio.sfx('click'); game.toCamp(); },
-  go: (diff) => { wake(); audio.sfx('drum'); game.startRaid(diff); },
+  go: (diff) => { wake(); audio.sfx('drum'); game.startRaid(diff, { bribe: ui.bribe }); },
   camp: () => { wake(); game.toCamp(); },
   click: () => audio.sfx('click'),
   mute: () => { audio.setMuted(!audio.muted); return audio.muted; },
@@ -75,6 +76,8 @@ requestAnimationFrame(frame);
 /* 调试 / 自动化测试钩子 */
 window.__G = {
   gfx, world, fx, ui, audio, game, lib, cam, ITEMS,
+  // 第三批实测用：经济 / 布局模块的纯函数（状态只读，测试自己造数据）
+  M: { LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, genLayout, validate, ZONE_K, zoneOf },
   q: (i) => gfx.setQuality(i, false), frames: () => frames, pause: (p) => { paused = p; },
   snap: () => { tick(0.016); return canvas.toDataURL('image/jpeg', 0.92); },
   step: (dt) => logic(dt),

@@ -1,25 +1,19 @@
 import * as THREE from 'three';
 import { Builder, rng, sway, Decals, Flag, seeThrough, SEE } from './props.js';
 import { Nav } from './nav.js';
+import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf } from './layout.js';
 
 // ============================================================
 // 地图：南竹林 → 中荒村 → 北黑风寨。X 东、Z 南；寨墙在 z = -12
 // 碰撞体是轴对齐矩形 {x0,z0,x1,z1,h,sight}；sight 的会挡住敌人视线
+// 建筑与摆设永远不动；出生点 / 撤离点 / 容器 / 路障 / 敌人 / 竹丛每局由 layout.js 重新生成，applyLayout 应用
 // ============================================================
-export const HALF = 36, FORT_Z = -12, WALK = 34.4;
-export const START = { x: 0, z: 31.5 };   // 标题 / 营地时主角站的地方
-// 每局的出生点：落在离「今夜开放的撤离点」远的那一侧（东篱开 → 西南角，西径开 → 东南角），空跑撤离得横穿大半个地图
-export const SPAWNS = [{ x: -32, z: 33 }, { x: 32, z: 33 }];
+export { HALF, FORT_Z, WALK, START, SPAWNS };
 export const CONT = {
   basket: { n: '药篓', t: 1.4 }, sack: { n: '粮袋', t: 1.2 }, crate: { n: '木箱', t: 1.8 }, rack: { n: '兵器架', t: 2.0 }, jar: { n: '酒坛', t: 1.2 },
   chest: { n: '宝箱', t: 2.6 }, vault: { n: '宝库', t: 3.4 }, corpse: { n: '尸首', t: 0.9 }, boss: { n: '寨主尸首', t: 1.6 }
 };
-
-function segDist(px, pz, a, b) {
-  const vx = b[0] - a[0], vz = b[1] - a[1], wx = px - a[0], wz = pz - a[1], l2 = vx * vx + vz * vz || 1;
-  const t = Math.max(0, Math.min(1, (wx * vx + wz * vz) / l2));
-  return Math.hypot(px - (a[0] + vx * t), pz - (a[1] + vz * t));
-}
+const MAX_BARRIER = 3;
 
 /* 容器模型：原点在地上中心。open=true 时盖子掀开 */
 function contGeo(kind, open) {
@@ -51,108 +45,98 @@ function contGeo(kind, open) {
 export class World {
   constructor(gfx) {
     this.gfx = gfx;
-    this.solids = []; this.sight = []; this.containers = []; this.spawns = []; this.extra = []; this.lights = []; this.extracts = []; this.flags = [];
-    this.uTime = { value: 0 }; this.secretOpen = false;
+    this.solids = []; this.sight = STATIC.sight; this.containers = []; this.spawns = []; this.extra = []; this.lights = []; this.extracts = []; this.flags = [];
+    this.uTime = { value: 0 }; this.secretOpen = false; this.rocks = STATIC.rocks;
+    this.fire = { on: false, x: 0, z: 0 }; this.lantern = { on: false, x: 0, z: 0 };   // 随机事件：起火点 / 巡夜队的灯笼（世界层只管显示）
+    this._m4 = new THREE.Matrix4(); this._c3 = new THREE.Vector3();
     this.decals = new Decals(72); gfx.scene.add(this.decals.mesh);
-    this._layout(); this._build(); this._mkContainers();
-    this.nav = new Nav(HALF, this.solids, 0.42);
+    this._build(); this._mkContainers(); this._mkGates(); this._mkBarriers();
+    this.nav = new Nav(HALF, [], NAV_RAD);
+    // 光源：固定的 14 盏 + 两个撤离点的灯（跟着门走）+ 起火点与巡夜灯笼各预留一盏（不用时亮度 0，场景对象数恒定）
+    const mkLight = (x, y, z, color, intensity, flame) => {
+      const L = { x, y, z, color: color || 0xffa24a, intensity: intensity === undefined ? 16 : intensity, dist: 13, flame: flame !== false, r: 0, g: 0, b: 0, src: null };
+      const c = new THREE.Color(L.color); L.r = c.r; L.g = c.g; L.b = c.b;
+      L.src = gfx.lights.add(L.x, L.y, L.z, L.color, L.intensity, L.dist, 0); this.lights.push(L); return L;
+    };
+    for (const L of LIGHTS) mkLight(L.x, L.y, L.z, L.color, L.intensity, L.flame);
+    this.gateLights = { east: mkLight(32.6, 2.4, 13, 0x9fffb0, 12, false), west: mkLight(-32.6, 2.4, -7, 0x9fffb0, 12, false) };
+    this.fireLight = mkLight(0, 1.4, 0, 0xff7a30, 0, true); this.lanternLight = mkLight(0, 1.7, 0, 0xffb060, 0, false);
+    this.applyLayout(genLayout(20261208, 'east'));
     gfx.ground.u.uZone.value.x = FORT_Z;
     gfx.scene.fog.density = 0.011;
-    for (const L of this.lights) { const c = new THREE.Color(L.color); L.r = c.r; L.g = c.g; L.b = c.b; L.src = gfx.lights.add(L.x, L.y, L.z, L.color, L.intensity, L.dist, 0); }
   }
 
-  // ---------------- 布局数据 ----------------
-  _layout() {
-    const S = this.solids;
-    const add = (x0, z0, x1, z1, h, sight) => { const s = { x0, z0, x1, z1, h, sight: !!sight }; S.push(s); if (sight) this.sight.push(s); return s; };
-    const W = FORT_Z;
-    // ---- 黑风寨 ----
-    add(-20.4, W - 0.4, -3, W + 0.4, 3.4, 1); add(3, W - 0.4, 20.4, W + 0.4, 3.4, 1);
-    add(-20.4, -22, -19.6, W + 0.4, 3.4, 1); add(-20.4, -34.4, -19.6, -25, 3.4, 1);      // 西墙在 z∈[-25,-22] 有一段塌了
-    add(19.6, -34.4, 20.4, W + 0.4, 3.4, 1); add(-20.4, -34.4, 20.4, -33.6, 3.4, 1);
-    add(-5.4, W - 1.2, -3, W + 1.2, 5.2, 1); add(3, W - 1.2, 5.4, W + 1.2, 5.2, 1);          // 门楼
-    add(-8, -32, 8, -25, 5, 1);                 // 聚义厅
-    add(11.5, -32.2, 17.5, -27.5, 3.4, 1);      // 宝库
-    add(15.6, -15.8, 18.6, -12.8, 6, 1);        // 望楼
-    for (const z of [-18.5, -14.5, -24.5, -20.5]) for (const x of [-16, -10.5]) add(x - 0.18, z - 0.18, x + 0.18, z + 0.18, 2.6, 0);
-    add(-0.45, -18, 0.45, -17.1, 0.6, 0);       // 篝火
-    add(-6.9, -22.9, -6.1, -22.1, 1.2, 0); add(6.1, -22.9, 6.9, -22.1, 1.2, 0);              // 火盆
-    for (const x of [-7, -3.5, 0, 3.5, 7]) add(x - 0.32, -24.62, x + 0.32, -23.98, 4.2, 0); // 厅前柱
-    add(10.4, -21.6, 13, -20.2, 1.3, 0);        // 货堆
-    // ---- 荒村 ----
-    add(-16, -1, -8, 5, 3.2, 1);                // 民居甲
-    add(7.5, 0, 14.5, 6, 3.2, 1);               // 民居乙
-    add(9.5, -9, 16.5, -3, 3.2, 1);             // 民居丁
-    add(-17, -9.5, -9, -9, 2.2, 1); add(-17, -9.5, -16.5, -4.5, 1.6, 1);                     // 残垣丙（能进）
-    add(-17, -5, -14.2, -4.5, 1.8, 1); add(-11.8, -5, -9, -4.5, 1.8, 1);
-    add(-9.5, -9.5, -9, -7.2, 2.0, 1); add(-9.5, -5.8, -9, -4.5, 1.4, 1);
-    add(-0.85, -2.85, 0.85, -1.15, 1.0, 0);     // 井
-    add(1, 2.3, 4, 3.5, 1.0, 0);                // 货摊
-    add(-5, -6.6, -1.5, -6.1, 1.1, 0); add(4.5, -9.4, 7.5, -8.9, 1.2, 0);                    // 矮墙
-    add(-4.4, 5.4, -2.4, 6.8, 1.0, 0);          // 板车
-    add(18.6, -1.6, 19.6, -0.6, 5, 0);          // 枯树
-    // ---- 竹林 ----
-    add(-21.2, 18.8, -18.8, 21.2, 2.4, 1);      // 土地庙
-    for (const [x, z] of [[15, 20.5], [18.5, 20.5], [15, 23.5], [18.5, 23.5]]) add(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 2.2, 0);
-    add(-6.9, 27.4, -5.1, 28.6, 1.0, 0);        // 弃车
-    this.rocks = [[-9, 20, 1.2], [9, 26, 1.0], [-26, 14, 1.3], [24, 30, 1.1], [2, 14, 0.9], [-14, 31, 1.0], [27, 19, 1.2], [-27, 24, 0.9]];
-    for (const [x, z, r] of this.rocks) add(x - r * 0.75, z - r * 0.75, x + r * 0.75, z + r * 0.75, r, r > 1.15 ? 1 : 0);
-    // ---- 容器 ----
-    const C = (kind, x, z, o) => this.containers.push(Object.assign({ kind, x, z, lock: false }, o || {}));
-    C('basket', -16.6, 21.6); C('chest', -20, 22.4); C('basket', 15.6, 23.2); C('sack', 18.2, 21.2); C('crate', -6, 29.4); C('jar', 6, 17);
-    C('jar', -7.3, 2); C('sack', -12, 5.8); C('crate', 6.8, 3); C('jar', 11, 6.8); C('chest', -13, -7.4); C('sack', -10.2, -5.6);
-    C('rack', 13, -2.3); C('crate', 17.2, -6); C('jar', 2.5, 4.2); C('basket', -3.4, 7.5); C('crate', 1.6, -3.4); C('jar', 5.6, -10.1);
-    C('crate', -5.9, -13.8); C('crate', 5.9, -13.8); C('rack', 11.6, -16.6); C('rack', 13.6, -16.6); C('jar', 15.6, -19.2); C('crate', 9.6, -22.4);
-    C('sack', -13, -15.2); C('basket', -13, -21.4); C('chest', 5.25, -24.3); C('vault', 14.5, -26.6, { lock: true }); C('jar', -5.25, -24.3); C('crate', 17.2, -24.4);
-    for (const c of this.containers) add(c.x - 0.45, c.z - 0.45, c.x + 0.45, c.z + 0.45, 0.8, 0);
-    // ---- 撤离点 ----
-    // open：今夜是否开放。每局只在东篱 / 西径里开一个（见 setOpenExtract）；寨后密道要寨主令，不受「只开一个」限制
-    this.extracts = [
-      { id: 'east', n: '东篱', x: 31, z: 13, r: 2.8, open: true },
-      { id: 'west', n: '西径', x: -31, z: -7, r: 2.8, open: true },
-      { id: 'secret', n: '寨后密道', x: -15, z: -31, r: 2.3, need: 'token', open: true }
-    ];
-    for (const z of [10.9, 15.1]) add(33.05, z - 0.15, 33.35, z + 0.15, 3.4, 0);
-    for (const z of [-9.1, -4.9]) add(-33.35, z - 0.15, -33.05, z + 0.15, 3.4, 0);
-    // ---- 敌人 ----
-    const E = (kind, x, z, route, yaw) => this.spawns.push({ kind, x, z, yaw: yaw || 0, route: route || [[x, z]] });
-    E('bandit', -6, 22, [[-6, 22], [5, 19]]); E('bandit', 6, 23, [[6, 23], [-5, 17]]);
-    E('archer', -17, 19.2, null, 0.6); E('bandit', 14, 26, [[14, 26], [22, 18]]); E('bandit', -21, 25, [[-21, 25], [-12, 27]]);   // 西侧巡逻线往里收了 3 米：别贴着西南出生点
-    E('bandit', -6, 0, [[-6, 0], [-6, -8]]); E('bandit', 0, 6, [[0, 6], [6, -2]]);
-    E('archer', 17.5, 2.5, null, -1.2); E('gunner', -15, -3, [[-15, -3], [-7.5, -3.2]]);
-    E('shield', 0, -10.6, [[0, -10.6], [9, -10.8]]); E('bandit', -18.5, -9, [[-18.5, -9], [-18.5, 6]]);
-    E('bandit', 18.2, -9.5, [[18.2, -9.5], [18.2, -2.6]]); E('archer', -3.5, -8.2, null, 0.4);
-    E('shield', -1.6, -10.6, null, 0); E('bandit', 1.9, -10.2, null, 0.2);
-    E('bandit', -8, -15.2, [[-8, -15.2], [8, -15.2]]); E('bandit', 9.5, -19, [[9.5, -19], [9.5, -14.5]]);
-    E('archer', -8.5, -19.5, null, 0.5); E('gunner', 7.5, -22.8, null, -0.3);
-    E('bandit', -4, -22.4, null, 0); E('shield', 4, -22.4, null, 0);
-    E('boss', 0, -21.6, null, 0);
-    // 第二批：荒村与寨内再加几处，让遭遇战成对出现
-    E('bandit', 4, -4.5, [[4, -4.5], [0, -8]]); E('bandit', -2, 8.5, [[-2, 8.5], [8, 9.5]]);
-    E('bandit', -12, -16, [[-12, -16], [-12, -24]]); E('shield', -5, -19.6, [[-5, -19.6], [5, -19.6]]);
-    E('archer', 13.5, -14.2, null, -1.1); E('gunner', -16, -20, null, 0.8);
-    this.extra = [
-      { kind: 'bandit', x: 22, z: 8, yaw: 0, route: [[22, 8], [22, -6]] }, { kind: 'bandit', x: -22, z: 2, yaw: 0, route: [[-22, 2], [-22, -8]] },
-      { kind: 'archer', x: 0, z: -13.6, yaw: 0, route: [[0, -13.6]] }, { kind: 'gunner', x: -12, z: -27, yaw: 0.6, route: [[-12, -27]] },
-      { kind: 'shield', x: 12, z: -24, yaw: 0, route: [[12, -24], [12, -13.5]] }, { kind: 'bandit', x: 8, z: 12, yaw: 0, route: [[8, 12], [-8, 12]] }
-    ];
-    // ---- 光源 ----
-    const L = (x, y, z, color, intensity, flame) => this.lights.push({ x, y, z, color: color || 0xffa24a, intensity: intensity || 16, dist: 13, flame: flame !== false });
-    L(-3.6, 2.7, -10.5); L(3.6, 2.7, -10.5);
-    L(-6.5, 1.5, -22.5, 0xff8a3a, 22); L(6.5, 1.5, -22.5, 0xff8a3a, 22);
-    L(0, 0.7, -17.55, 0xff9040, 24);
-    L(-5, 3.3, -24.2, 0xffb060, 12, false); L(5, 3.3, -24.2, 0xffb060, 12, false);
-    L(17.4, 2.7, -17.4); L(-17.6, 2.7, -16.5);
-    L(-7.4, 2.5, -2.2); L(6.9, 2.5, -1.2); L(-12.9, 2.4, -3.9);
-    L(-20, 1.5, 22.9, 0xffc070, 9, false); L(16.8, 0.6, 22, 0xff9040, 20);
-    L(32.6, 2.4, 13, 0x9fffb0, 12, false); L(-32.6, 2.4, -7, 0x9fffb0, 12, false);
-    L(-15, 0.8, -31, 0xff5030, 7, false);
+  // ---------------- 按局应用布局 ----------------
+  _mkGates() {
+    // 两个撤离门各一个组，按局挪位置（门柱、门楣、绿灯笼）
+    this.gates = {};
+    for (const [id, sx] of [['east', 1], ['west', -1]]) {
+      const wood = new Builder(), glow = new Builder();
+      for (const dz of [-2.1, 2.1]) wood.cyl(0.14, 0.17, 3.5, 6, 0, 1.75, dz, 0x3a2a1c);
+      wood.box(0.22, 0.24, 5.2, 0, 3.4, 0, 0x2e2218); wood.box(0.16, 0.18, 4.4, 0, 2.85, 0, 0x2e2218);
+      glow.box(0.34, 0.46, 0.34, 0, 2.4, 0, 0x9fffb0);
+      const g = new THREE.Group(); g.add(wood.build(this.matStatic), glow.build(new THREE.MeshBasicMaterial({ vertexColors: true }), false));
+      g.position.set(sx * 33.2, 0, 0); this.gfx.scene.add(g); this.gates[id] = g;
+    }
+  }
+  _mkBarriers() {
+    // 路障（拒马）：固定 3 个模型，按局换位置 / 朝向 / 长度；几何按长度缓存，不每局新建
+    this.barPool = []; this.barGeo = {};
+    for (let i = 0; i < MAX_BARRIER; i++) {
+      const m = new THREE.Mesh(this._barGeo(1), this.matStatic); m.castShadow = true; m.receiveShadow = true; m.visible = false;
+      this.gfx.scene.add(m); this.barPool.push(m);
+    }
+  }
+  _barGeo(len) {
+    const key = len.toFixed(1);
+    if (this.barGeo[key]) return this.barGeo[key];
+    const b = new Builder(), n = Math.max(2, Math.round(len / 0.9));
+    b.box(len, 0.14, 0.14, 0, 0.78, 0, 0x33261b); b.box(len, 0.12, 0.12, 0, 0.36, 0, 0x33261b);
+    for (let i = 0; i < n; i++) { const x = -len / 2 + (i + 0.5) * len / n; b.cyl(0.035, 0.07, 1.6, 5, x, 0.72, 0.16, 0x4a3626, 0, 0.52, 0); b.cyl(0.035, 0.07, 1.6, 5, x, 0.72, -0.16, 0x4a3626, 0, -0.52, 0); }
+    return (this.barGeo[key] = b.geometry());
+  }
+  applyLayout(L) {
+    this.layout = L;
+    // 碰撞体与寻路网格
+    this.solids = solidsOf(L); this.sight = STATIC.sight; this.nav.rebuild(this.solids);
+    // 容器：29 个模型固定存在，换位置 / 种类
+    this.containers = L.containers.map((c, i) => {
+      const m = this.contPool[i]; m.geometry = this.contGeo[c.kind]; m.material = this.matCont; m.position.set(c.x, 0, c.z); m.visible = true; m.userData.kind = c.kind;
+      return { kind: c.kind, x: c.x, z: c.z, lock: c.lock, mesh: m };
+    });
+    for (let i = L.containers.length; i < this.contPool.length; i++) this.contPool[i].visible = false;
+    // 撤离点：门和灯跟着走
+    this.extracts = L.extracts.map((e) => ({ id: e.id, n: e.n, x: e.x, z: e.z, r: e.r, open: e.open, need: e.need, wait: false }));
+    for (const e of this.extracts) {
+      if (e.need) continue;
+      const sx = e.x < 0 ? -1 : 1; this.gates[e.id].position.set(sx * 33.2, 0, e.z);
+      const g = this.gateLights[e.id]; g.x = g.src.x = sx * 32.6; g.z = g.src.z = e.z;
+    }
+    // 路障
+    for (let i = 0; i < this.barPool.length; i++) {
+      const m = this.barPool[i], b = L.barriers[i];
+      if (!b) { m.visible = false; continue; }
+      const w = b.x1 - b.x0, d = b.z1 - b.z0, alongZ = d > w;
+      m.geometry = this._barGeo(alongZ ? d : w); m.position.set((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2); m.rotation.y = alongZ ? Math.PI / 2 : 0; m.visible = true;
+    }
+    // 竹丛：110 丛全部走同一个实例化网格
+    const M = this._m4, C = this._c3, B = this.bamGrove;
+    for (let i = 0; i < N_BAMBOO; i++) {
+      const q = L.bamboo[i]; if (!q) continue;
+      M.makeRotationY(q.rot); M.scale(C.set(q.s, q.s, q.s)); M.setPosition(q.x, 0, q.z);
+      B.setMatrixAt(i, M); B.setColorAt(i, C.set(q.tint, q.tint * 0.97, q.tint * 0.93));
+    }
+    B.instanceMatrix.needsUpdate = true; if (B.instanceColor) B.instanceColor.needsUpdate = true;
+    // 敌人
+    this.spawns = L.spawns; this.extra = L.extra;
+    // 事件
+    this.fire.on = false; this.lantern.on = false; this.fireLight.intensity = 0; this.lanternLight.intensity = 0;
   }
 
   // ---------------- 场景网格 ----------------
   _build() {
     const R = rng(20261208), jit = (c, k) => new THREE.Color(c).multiplyScalar(1 - k + R() * 2 * k);
-    const wood = new Builder(), stone = new Builder(), roof = new Builder(), cloth = new Builder(), plain = new Builder(), glow = new Builder(), bam = new Builder();
+    const wood = new Builder(), stone = new Builder(), roof = new Builder(), cloth = new Builder(), plain = new Builder(), glow = new Builder();
     const M = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0 });
     this.matStatic = M();
     const pal = (x0, z0, x1, z1) => {
@@ -254,63 +238,54 @@ export class World {
     for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; plain.rock(0.15, 16.8 + Math.cos(a) * 0.5, 0.09, 22 + Math.sin(a) * 0.5, 0x3a3e44, 0.7, 51 + i); }
     plain.box(1.8, 0.4, 1.2, -6, 0.7, 28, 0x4a3626).cyl(0.4, 0.4, 0.1, 10, -6, 0.4, 27.35, 0x2a1e14, 0, Math.PI / 2, 0).cyl(0.4, 0.4, 0.1, 10, -6, 0.4, 28.65, 0x2a1e14, 0, Math.PI / 2, 0);
     for (const [x, z, r] of this.rocks) stone.rock(r, x, r * 0.35, z, 0x3c424a, 0.7, 7 + Math.round(x * 3 + z));
-    for (const [sx, zc] of [[1, 13], [-1, -7]]) {
-      const x = sx * 33.2;
-      for (const dz of [-2.1, 2.1]) wood.cyl(0.14, 0.17, 3.5, 6, x, 1.75, zc + dz, 0x3a2a1c);
-      wood.box(0.22, 0.24, 5.2, x, 3.4, zc, 0x2e2218); wood.box(0.16, 0.18, 4.4, x, 2.85, zc, 0x2e2218);
-      glow.box(0.34, 0.46, 0.34, x, 2.4, zc, 0x9fffb0);
-    }
-    // 竹子：先定出不能种的地方（官道、容器、巡逻线、出生点、撤离点）
-    const keep = [{ x: START.x, z: START.z, r: 4.5 }];
-    for (const s of SPAWNS) keep.push({ x: s.x, z: s.z, r: 4.5 });
-    for (const c of this.containers) keep.push({ x: c.x, z: c.z, r: 2.3 });
-    for (const e of this.extracts) keep.push({ x: e.x, z: e.z, r: 5 });
-    const all = this.spawns.concat(this.extra), segs = [];
-    for (const s of all) { keep.push({ x: s.x, z: s.z, r: 2.3 }); for (const p of s.route) keep.push({ x: p[0], z: p[1], r: 2.3 }); if (s.route.length > 1) segs.push([s.route[0], s.route[1]]); }
-    const blocks = [[-22.6, 17.4, -17.4, 22.8], [13.6, 19.2, 19.8, 24.8], [-8.2, 26.2, -3.8, 30.4]];
-    const clumps = [], border = [];
-    const ok = (x, z, gap, list, road) => {
-      if (road && Math.abs(x - Math.sin(z * 0.07) * 1.6) < 2.7) return false;
-      for (const k of keep) { const dx = x - k.x, dz = z - k.z; if (dx * dx + dz * dz < k.r * k.r) return false; }
-      for (const s of segs) if (segDist(x, z, s[0], s[1]) < 1.9) return false;
-      for (const b of blocks) if (x > b[0] && x < b[2] && z > b[1] && z < b[3]) return false;
-      for (const q of list) { const dx = x - q.x, dz = z - q.z; if (dx * dx + dz * dz < gap * gap) return false; }
-      return true;
-    };
-    for (let i = 0; i < 3000 && clumps.length < 110; i++) {
-      const x = -35 + R() * 70, z = 10 + R() * 25.5;
-      if (!ok(x, z, 2.7, clumps, true)) continue;
-      clumps.push({ x, z });
-      const s = { x0: x - 0.42, z0: z - 0.42, x1: x + 0.42, z1: z + 0.42, h: 4, sight: false }; this.solids.push(s);
-    }
-    for (let i = 0; i < 900 && border.length < 190; i++) {
-      const x = i % 2 ? 36.9 + R() * 8 : -45 + R() * 90, z = i % 2 ? -46 + R() * 89 : -46 + R() * 9;
-      if (ok(x, z, 2.3, border, false)) border.push({ x, z });
-    }
-    for (let i = 0; i < 500 && border.length < 250; i++) {
-      const x = i % 2 ? -36.9 - R() * 6 : -44 + R() * 88, z = i % 2 ? -40 + R() * 84 : 36.9 + R() * 6;
-      if (ok(x, z, 3.4, border, false)) border.push({ x, z, low: true });
-    }
-    const clump = (x, z, n, h0, h1) => {
+    // 竹子：竹林里的 110 丛每局由 layout.js 重新摆（实例化，改矩阵即可）；地图外圈那一圈用固定种子生成一次
+    const mBam = sway(M(), this.uTime, 0.7, true);
+    const clumpGeo = (n, h0, h1, seed) => {
+      const R = rng(seed), b = new Builder();
       for (let i = 0; i < n; i++) {
-        const a = R() * 6.283, rr = R() * 0.45, bx = x + Math.cos(a) * rr, bz = z + Math.sin(a) * rr, h = h0 + R() * (h1 - h0), lean = (R() - 0.5) * 0.14, c = jit(0x6f9a52, 0.15);
-        bam.cyl(0.07, 0.1, h * 0.55, 5, bx, h * 0.275, bz, c, 0, 0, lean);
-        bam.cyl(0.04, 0.07, h * 0.5, 5, bx - lean * h * 0.8, h * 0.78, bz, c, 0, 0, lean);
+        const a = R() * 6.283, rr = R() * 0.45, bx = Math.cos(a) * rr, bz = Math.sin(a) * rr, h = h0 + R() * (h1 - h0), lean = (R() - 0.5) * 0.14, c = jit(0x6f9a52, 0.15);
+        b.cyl(0.07, 0.1, h * 0.55, 5, bx, h * 0.275, bz, c, 0, 0, lean);
+        b.cyl(0.04, 0.07, h * 0.5, 5, bx - lean * h * 0.8, h * 0.78, bz, c, 0, 0, lean);
         // 竹叶：又小又多的扁叶片（sx 压扁 → 叶片是水平的），俯视才像竹子而不是一丛仙人掌
         for (let k = 0; k < 9; k++) {
           const la = R() * 6.283, ly = h * (0.5 + R() * 0.52), ll = 0.55 + R() * 0.4, off = ll * 0.42;
-          bam.cone(0.2, ll, 4, bx + Math.cos(la) * off, ly, bz - Math.sin(la) * off, jit(0x3f7a34, 0.3), la, 0, -1.6 + (R() - 0.5) * 0.8, 0.16, 1);
+          b.cone(0.2, ll, 4, bx + Math.cos(la) * off, ly, bz - Math.sin(la) * off, jit(0x3f7a34, 0.3), la, 0, -1.6 + (R() - 0.5) * 0.8, 0.16, 1);
         }
       }
+      return b.geometry();
     };
-    for (const q of clumps) clump(q.x, q.z, 4, 3.4, 5.2);
-    for (const q of border) clump(q.x, q.z, q.low ? 2 : 3, q.low ? 2.2 : 6, q.low ? 3.2 : 9);
+    const inst = (geo, n) => { const m = new THREE.InstancedMesh(geo, mBam, n); m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; this.gfx.scene.add(m); return m; };
+    const place = (mesh, list) => {
+      const M = this._m4, C = this._c3;
+      list.forEach((q, i) => { M.makeRotationY(q.rot); M.scale(C.set(q.s, q.s, q.s)); M.setPosition(q.x, 0, q.z); mesh.setMatrixAt(i, M); mesh.setColorAt(i, C.set(q.tint, q.tint * 0.97, q.tint * 0.93)); });
+      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    };
+    this.bamGrove = inst(clumpGeo(4, 3.4, 5.2, 71), N_BAMBOO);
+    const border = [], keep = [{ x: START.x, z: START.z, r: 4.5 }];
+    for (const s of SPAWNS) keep.push({ x: s.x, z: s.z, r: 4.5 });
+    for (const e of [[31, 13], [-31, -7]]) keep.push({ x: e[0], z: e[1], r: 5 });
+    const ok = (x, z, gap) => {
+      for (const k of keep) { const dx = x - k.x, dz = z - k.z; if (dx * dx + dz * dz < k.r * k.r) return false; }
+      for (const q of border) { const dx = x - q.x, dz = z - q.z; if (dx * dx + dz * dz < gap * gap) return false; }
+      return true;
+    };
+    for (let i = 0; i < 900 && border.length < 190; i++) {
+      const x = i % 2 ? 36.9 + R() * 8 : -45 + R() * 90, z = i % 2 ? -46 + R() * 89 : -46 + R() * 9;
+      if (ok(x, z, 2.3)) border.push({ x, z, rot: R() * 6.283, s: 1 + R() * 0.35, tint: 0.82 + R() * 0.3 });
+    }
+    for (let i = 0; i < 500 && border.length < 250; i++) {
+      const x = i % 2 ? -36.9 - R() * 6 : -44 + R() * 88, z = i % 2 ? -40 + R() * 84 : 36.9 + R() * 6;
+      if (ok(x, z, 3.4)) border.push({ x, z, low: true, rot: R() * 6.283, s: 1 + R() * 0.3, tint: 0.82 + R() * 0.3 });
+    }
+    const tall = border.filter((q) => !q.low), low = border.filter((q) => q.low);
+    place(inst(clumpGeo(3, 6, 9, 72), tall.length), tall);
+    place(inst(clumpGeo(2, 2.2, 3.2, 73), low.length), low);
 
     // ---- 合并成几张网格 ----
-    const mWood = seeThrough(M()), mStone = seeThrough(M()), mRoof = seeThrough(M()), mCloth = seeThrough(M()), mBam = sway(M(), this.uTime, 0.7, true);
+    const mWood = seeThrough(M()), mStone = seeThrough(M()), mRoof = seeThrough(M()), mCloth = seeThrough(M());
     this.mWood = wood.build(mWood); this.mStone = stone.build(mStone); this.mRoof = roof.build(mRoof); this.mCloth = cloth.build(mCloth);
-    this.mPlain = plain.build(this.matStatic); this.mGlow = glow.build(new THREE.MeshBasicMaterial({ vertexColors: true }), false); this.mBam = bam.build(mBam);
-    for (const m of [this.mWood, this.mStone, this.mRoof, this.mCloth, this.mPlain, this.mGlow, this.mBam]) this.gfx.scene.add(m);
+    this.mPlain = plain.build(this.matStatic); this.mGlow = glow.build(new THREE.MeshBasicMaterial({ vertexColors: true }), false);
+    for (const m of [this.mWood, this.mStone, this.mRoof, this.mCloth, this.mPlain, this.mGlow]) this.gfx.scene.add(m);
   }
 
   _mkContainers() {
@@ -318,13 +293,15 @@ export class World {
     this.matLooted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, color: 0x6a6a6a });
     this.contGeo = {}; this.contOpen = {};
     for (const k of ['basket', 'sack', 'crate', 'rack', 'jar', 'chest', 'vault']) { this.contGeo[k] = contGeo(k, false); if (k === 'crate' || k === 'chest' || k === 'vault') this.contOpen[k] = contGeo(k, true); }
-    for (const c of this.containers) {
-      c.mesh = new THREE.Mesh(this.contGeo[c.kind], this.matCont); c.mesh.position.set(c.x, 0, c.z); c.mesh.castShadow = true; c.mesh.receiveShadow = true;
-      this.gfx.scene.add(c.mesh);
+    // 固定 29 个模型：每局只是换位置 / 种类 / 可见性（场景对象数恒定）
+    this.contPool = [];
+    for (let i = 0; i < N_CONT; i++) {
+      const m = new THREE.Mesh(this.contGeo.crate, this.matCont); m.castShadow = true; m.receiveShadow = true; m.visible = false;
+      this.gfx.scene.add(m); this.contPool.push(m);
     }
   }
   // 新一局：容器复原
-  resetContainers() { for (const c of this.containers) { c.mesh.geometry = this.contGeo[c.kind]; c.mesh.material = this.matCont; } }
+  resetContainers() { for (const m of this.contPool) { const k = m.userData.kind; if (k) { m.geometry = this.contGeo[k]; m.material = this.matCont; } } }
   openContainer(c) { if (this.contOpen[c.kind]) c.mesh.geometry = this.contOpen[c.kind]; c.mesh.material = this.matLooted; }
   // 今夜只开东篱 / 西径里的一个；寨后密道要寨主令，不在「只开一个」的规则里
   setOpenExtract(id) { for (const x of this.extracts) x.open = x.id === id || !!x.need; this.openId = id; }
@@ -381,12 +358,24 @@ export class World {
     SEE.uHeroV.value.set(hero.x, 1.1, hero.z).applyMatrix4(g.camera.matrixWorldInverse);
     SEE.uSeeR.value = 2.3;
     for (const L of this.lights) {
+      if (L.intensity <= 0) continue;   // 预留的动态灯（起火点 / 灯笼）没点亮时不占贴地光斑
       const dx = L.x - focus.x, dz = L.z - focus.z;
       if (dx * dx + dz * dz > 36 * 36) continue;
       const f = 0.86 + 0.1 * Math.sin(t * 11 + L.x) + 0.06 * Math.sin(t * 23.7 + L.z);
       L.src.intensity = L.intensity * f;
       if (L.flame) { g.glows.add(L.x, L.y + 0.24, L.z, 0.5, 0.95, 1.0, 0.55, 0.18, 0.8 * f); g.glows.add(L.x, L.y + 0.3, L.z, 3.0, 3.0, 1.0, 0.5, 0.2, 0.13 * f); }
       D.add(L.x, L.z, L.dist * 0.45, L.r, L.g, L.b, 0.42 * f);
+    }
+    // 随机事件：起火点（雷击后烧一阵）与巡夜队的灯笼
+    const F = this.fire, N = this.lantern;
+    if (F.on) {
+      const f = 0.8 + 0.14 * Math.sin(t * 13) + 0.06 * Math.sin(t * 29.3), L = this.fireLight;
+      L.x = L.src.x = F.x; L.z = L.src.z = F.z; L.intensity = 30 * f; L.src.intensity = L.intensity;
+      g.glows.add(F.x, 0.7, F.z, 1.5 * f, 2.4, 1.0, 0.5, 0.12, 0.8); g.glows.add(F.x, 1.7, F.z, 4.6, 5.0, 1.0, 0.42, 0.1, 0.32 * f); D.add(F.x, F.z, 6.5, 1.0, 0.45, 0.15, 0.5 * f);
+    }
+    if (N.on) {
+      const L = this.lanternLight; L.x = L.src.x = N.x; L.z = L.src.z = N.z; L.intensity = 9; L.src.intensity = 9;
+      g.glows.add(N.x, 1.55, N.z, 0.8, 0.9, 1.0, 0.78, 0.36, 0.6); D.add(N.x, N.z, 4.2, 1.0, 0.72, 0.38, 0.4);
     }
     for (const x of this.extracts) {
       const lock = !x.open || (x.need && !this.secretOpen), wait = !!x.wait, k = 0.75 + 0.25 * Math.sin(t * 2.4);   // 今夜不开 / 要令的亮红，接应的人还没到的亮黄
