@@ -4,6 +4,7 @@ import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, T
 import { QUALITY } from './gfx.js';
 import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
+import { VP } from './vp.js';
 
 // ============================================================
 // 界面：标题 / 营地（出战·仓库·行商·营帐）/ 局内 HUD / 行囊 / 结算
@@ -59,19 +60,22 @@ export class UI {
     $('ui').classList.toggle('touchui', t);
     if (this.game && this.game.state === 'raid') show($('pad'), t);
   }
-  /* 摇杆起手区的右边界：默认左 62%；行囊面板打开时面板占住左边，摇杆改到面板与虚拟按键之间起手 */
+  /* 摇杆起手区的右边界：默认左 62%；行囊面板打开时面板占住左边，摇杆改到面板与虚拟按键之间起手
+     宽度按可视视口算：Safari 工具栏展开时布局视口比看得见的宽，用 innerWidth 会把摇杆区推到看不见的地方 */
   _stickRight() {
-    const base = window.innerWidth * 0.62;
+    const base = VP.left + VP.w * 0.62;
     if (!this.bagOpen) return base;
     const p = $('pad').getBoundingClientRect();
     return p.width ? Math.max(base, p.left - 8) : base;
   }
   /* 竖屏：触屏设备竖着拿没法玩（按键和摇杆区重叠、镜头拉成一条窄带），盖一层「请把手机横过来」并自动暂停 */
   _orient() {
-    const bad = this._touchUI() && window.innerHeight > window.innerWidth;
+    const bad = this._touchUI() && VP.h > VP.w;
     show($('rotate'), bad);
     if (bad && this.game && this.game.state === 'raid' && !this.paused && this.on.pause) this.on.pause(true);
   }
+  /* 可视视口变了（Safari 工具栏展开/收起、旋屏）：重判朝向，让按键避让重新采样 */
+  relayout() { this._orient(); this._padT = 0; }
   raidHint() { return this._touchUI() ? '左半屏拖动走位 · 点「斩」出刀，按住蓄力 · 红圈用「闪」躲 ·「绝」放绝技' : 'WASD 走位 · J / 鼠标左键出刀，按住蓄力 · 空格闪避 · L 绝技 · E 搜刮'; }
   _disarm() { this.abandonArmed = false; $('pAbandon').textContent = '弃刀而逃'; $('pWarn').textContent = '弃刀而逃视同身死：行囊与装备全丢'; }
 
@@ -435,14 +439,14 @@ export class UI {
      用 bottom + CSS 变量，不动 transform（transform 会被按键命中测试另作他用） */
   _padAvoid(rdt) {
     this._padT -= rdt; if (this._padT > 0) return; this._padT = 0.4;
-    const pad = $('pad'), W = window.innerWidth, H = window.innerHeight; let lift = 0;
+    const pad = $('pad'), W = VP.left + VP.w, H = VP.top + VP.h; let lift = 0;
     if (!pad.classList.contains('hide')) {
       for (const id of PAD_KEYS) {
         const r = $(id).getBoundingClientRect(); if (!r.width) continue;
         const cx = r.left + r.width / 2, pts = [[cx, r.top + r.height / 2], [cx, r.bottom - 2], [r.left + 6, r.bottom - 6], [r.right - 6, r.bottom - 6]];
         let top = 1e9;
         for (const [x, y] of pts) {
-          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          if (x < VP.left || y < VP.top || x >= W || y >= H) continue;   // 只看看得见的那块：工具栏底下不算
           for (const t of document.elementsFromPoint(x, y)) {
             if (t === pad || t.id === 'c' || t === document.body || t === document.documentElement || t.closest('#ui')) continue;
             top = Math.min(top, t.getBoundingClientRect().top);

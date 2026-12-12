@@ -8,13 +8,15 @@ import { CharLib } from './actors.js';
 import { IsoCam } from './iso.js';
 import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf } from './items.js';
 import { genLayout, validate, ZONE_K, zoneOf } from './layout.js';
+import { VP, watch } from './vp.js';
 
 const canvas = document.getElementById('c');
 const gfx = new Gfx(canvas);
 const cam = new IsoCam(gfx.camera);
 // 等轴相机自己管视场角：Gfx 的 resize 之后改回 30°
+// 宽高比用可视视口（Safari 工具栏展开时布局视口比看得见的宽）
 const rz = gfx.resize.bind(gfx);
-gfx.resize = () => { rz(); cam.resize(window.innerWidth / window.innerHeight); };
+gfx.resize = () => { rz(); cam.resize(VP.w / VP.h); };
 gfx.resize();
 /* 画质：营帐页选的档位记在 localStorage，下次打开直接生效（没选过就是自动） */
 const QKEY = 'rainblade25d.q';
@@ -47,6 +49,9 @@ ui.on = {
   pause: (p) => { paused = p === undefined ? !paused : p; ui.setPause(paused); last = -1; }
 };
 audio.music('m_title');
+
+/* 可视视口变了（Safari 工具栏展开/收起、旋屏、刘海方向变）→ 重排渲染与界面 */
+watch(() => { gfx.resize(); ui.relayout(); });
 
 let last = -1, frames = 0;
 window.__err = ''; window.__errs = [];
