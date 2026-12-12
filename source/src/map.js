@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Builder, rng, sway, Decals, Flag, seeThrough, SEE } from './props.js';
 import { Nav } from './nav.js';
-import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf } from './layout.js';
+import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf, OUTER, OUTER_BAMBOO } from './layout.js';
 
 // ============================================================
 // 地图：南竹林 → 中荒村 → 北黑风寨。X 东、Z 南；寨墙在 z = -12
@@ -59,7 +59,7 @@ export class World {
       L.src = gfx.lights.add(L.x, L.y, L.z, L.color, L.intensity, L.dist, 0); this.lights.push(L); return L;
     };
     for (const L of LIGHTS) mkLight(L.x, L.y, L.z, L.color, L.intensity, L.flame);
-    this.gateLights = { east: mkLight(32.6, 2.4, 13, 0x9fffb0, 12, false), west: mkLight(-32.6, 2.4, -7, 0x9fffb0, 12, false) };
+    this.gateLights = { east: mkLight(42.6, 2.4, -10, 0x9fffb0, 12, false), west: mkLight(-42.6, 2.4, -10, 0x9fffb0, 12, false) };
     this.fireLight = mkLight(0, 1.4, 0, 0xff7a30, 0, true); this.lanternLight = mkLight(0, 1.7, 0, 0xffb060, 0, false);
     this.applyLayout(genLayout(20261208, 'east'));
     gfx.ground.u.uZone.value.x = FORT_Z;
@@ -109,8 +109,8 @@ export class World {
     this.extracts = L.extracts.map((e) => ({ id: e.id, n: e.n, x: e.x, z: e.z, r: e.r, open: e.open, need: e.need, wait: false }));
     for (const e of this.extracts) {
       if (e.need) continue;
-      const sx = e.x < 0 ? -1 : 1; this.gates[e.id].position.set(sx * 33.2, 0, e.z);
-      const g = this.gateLights[e.id]; g.x = g.src.x = sx * 32.6; g.z = g.src.z = e.z;
+      const sx = e.x < 0 ? -1 : 1; this.gates[e.id].position.set(sx * 43.2, 0, e.z);
+      const g = this.gateLights[e.id]; g.x = g.src.x = sx * 42.6; g.z = g.src.z = e.z;
     }
     // 路障
     for (let i = 0; i < this.barPool.length; i++) {
@@ -238,6 +238,47 @@ export class World {
     for (let i = 0; i < 6; i++) { const a = i / 6 * 6.283; plain.rock(0.15, 16.8 + Math.cos(a) * 0.5, 0.09, 22 + Math.sin(a) * 0.5, 0x3a3e44, 0.7, 51 + i); }
     plain.box(1.8, 0.4, 1.2, -6, 0.7, 28, 0x4a3626).cyl(0.4, 0.4, 0.1, 10, -6, 0.4, 27.35, 0x2a1e14, 0, Math.PI / 2, 0).cyl(0.4, 0.4, 0.1, 10, -6, 0.4, 28.65, 0x2a1e14, 0, Math.PI / 2, 0);
     for (const [x, z, r] of this.rocks) stone.rock(r, x, r * 0.35, z, 0x3c424a, 0.7, 7 + Math.round(x * 3 + z));
+
+    // ---- 外圈荒野（第五批：世界放大）----
+    /* 四片新地方（东渡 / 西陌 / 南林 / 北坟）里的固定景物。位置与碰撞体都来自 layout.js 的
+       OUTER（固定种子生成，每次构建一致）→ 合并进下面那几张网格，场景对象数不随局数变。 */
+    let propSeed = 900;
+    for (const p of OUTER.props) {
+      const x = p.x, z = p.z, w = p.w || 0, d = p.d || 0;
+      if (p.t === 'ruin') ruin(x - w / 2, z - d / 2, x + w / 2, z + d / 2, p.h);
+      else if (p.t === 'hut') house(x - w / 2, z - d / 2, x + w / 2, z + d / 2, { h: p.h, rh: 1.25, wall: 0x453c34, roof: 0x2c3138 });
+      else if (p.t === 'tower') {   // 哨塔：四根柱 + 平台 + 顶
+        const hw = w / 2 - 0.2;
+        for (const [dx, dz] of [[-hw, -hw], [hw, -hw], [-hw, hw], [hw, hw]]) wood.cyl(0.11, 0.14, p.h, 5, x + dx, p.h / 2, z + dz, 0x3a2a1c);
+        wood.box(w, 0.16, d, x, p.h, z, 0x33261b);
+        roof.cone(Math.SQRT1_2, 1.2, 4, x, p.h + 0.62, z, 0x262b33, Math.PI / 4, 0, 0, w * 1.15, d * 1.15);
+        plain.box(w * 0.7, 0.1, d * 0.7, x, p.h + 0.1, z, 0x1c1a18);
+      }
+      else if (p.t === 'kiln') {   // 窑：砖砌圆筒 + 火口
+        stone.cyl(w * 0.45, w * 0.5, p.h, 10, x, p.h / 2, z, 0x4a4038);
+        stone.cyl(w * 0.5, w * 0.5, 0.22, 10, x, p.h, z, 0x32302c);
+        plain.box(w * 0.3, p.h * 0.4, 0.3, x, p.h * 0.2, z + w * 0.46, 0x140f0a);
+      }
+      else if (p.t === 'stack') {   // 货堆
+        plain.box(w, p.h * 0.6, d, x, p.h * 0.3, z, 0x4e3826).box(w * 0.7, p.h * 0.5, d * 0.7, x + 0.2, p.h * 0.8, z, 0x5a4028);
+        wood.box(w * 1.05, 0.08, 0.08, x, p.h * 0.62, z, 0x2a1e14);
+      }
+      else if (p.t === 'rock') stone.rock(p.r, x, p.r * 0.35, z, 0x3c424a, 0.7, propSeed++);
+      else if (p.t === 'tree') {   // 枯树
+        wood.cyl(0.14, 0.3, p.h, 6, x, p.h / 2, z, 0x241c16).cyl(0.05, 0.1, p.h * 0.5, 5, x + 0.4, p.h * 0.8, z + 0.2, 0x241c16, 0, 0, -0.9)
+          .cyl(0.04, 0.08, p.h * 0.4, 5, x - 0.3, p.h * 0.72, z - 0.3, 0x241c16, 0.6, 0, 0.8);
+      }
+      else if (p.t === 'tomb') {   // 坟冢：土堆 + 块碑
+        plain.cyl(p.r, p.r * 1.15, p.h, 8, x, p.h / 2, z, jit(0x3a3228, 0.12));
+        stone.box(p.r * 0.5, p.h * 1.5, 0.16, x, p.h * 0.9, z, 0x54585e, 0, 0.2, 0.06);
+      }
+      else if (p.t === 'tent') tent(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 0x4a4234);
+      else {   // 篱笆
+        const n = Math.max(2, Math.round(w / 1.4));
+        for (let i = 0; i <= n; i++) { const px = x - w / 2 + (i * w) / n; wood.cyl(0.05, 0.06, p.h, 4, px, p.h / 2, z, 0x2a1e14); }
+        wood.box(w, 0.07, 0.06, x, p.h * 0.75, z, 0x33261b).box(w, 0.07, 0.06, x, p.h * 0.42, z, 0x33261b);
+      }
+    }
     // 竹子：竹林里的 110 丛每局由 layout.js 重新摆（实例化，改矩阵即可）；地图外圈那一圈用固定种子生成一次
     const mBam = sway(M(), this.uTime, 0.7, true);
     const clumpGeo = (n, h0, h1, seed) => {
@@ -263,20 +304,22 @@ export class World {
     this.bamGrove = inst(clumpGeo(4, 3.4, 5.2, 71), N_BAMBOO);
     const border = [], keep = [{ x: START.x, z: START.z, r: 4.5 }];
     for (const s of SPAWNS) keep.push({ x: s.x, z: s.z, r: 4.5 });
-    for (const e of [[31, 13], [-31, -7]]) keep.push({ x: e[0], z: e[1], r: 5 });
+    for (const e of [[41, -10], [-41, -10]]) keep.push({ x: e[0], z: e[1], r: 5 });
     const ok = (x, z, gap) => {
       for (const k of keep) { const dx = x - k.x, dz = z - k.z; if (dx * dx + dz * dz < k.r * k.r) return false; }
       for (const q of border) { const dx = x - q.x, dz = z - q.z; if (dx * dx + dz * dz < gap * gap) return false; }
       return true;
     };
-    for (let i = 0; i < 900 && border.length < 190; i++) {
-      const x = i % 2 ? 36.9 + R() * 8 : -45 + R() * 90, z = i % 2 ? -46 + R() * 89 : -46 + R() * 9;
+    for (let i = 0; i < 1400 && border.length < 260; i++) {
+      const x = i % 2 ? 48.9 + R() * 9 : -56 + R() * 112, z = i % 2 ? -57 + R() * 110 : -57 + R() * 10;
       if (ok(x, z, 2.3)) border.push({ x, z, rot: R() * 6.283, s: 1 + R() * 0.35, tint: 0.82 + R() * 0.3 });
     }
-    for (let i = 0; i < 500 && border.length < 250; i++) {
-      const x = i % 2 ? -36.9 - R() * 6 : -44 + R() * 88, z = i % 2 ? -40 + R() * 84 : 36.9 + R() * 6;
+    for (let i = 0; i < 700 && border.length < 340; i++) {
+      const x = i % 2 ? -48.9 - R() * 6 : -55 + R() * 110, z = i % 2 ? -50 + R() * 104 : 48.9 + R() * 6;
       if (ok(x, z, 3.4)) border.push({ x, z, low: true, rot: R() * 6.283, s: 1 + R() * 0.3, tint: 0.82 + R() * 0.3 });
     }
+    // 外圈的野竹（layout.js 固定生成，和静态碰撞体一一对应）
+    for (const b of OUTER_BAMBOO) border.push({ x: b.x, z: b.z, rot: b.rot, s: b.s, tint: b.tint });
     const tall = border.filter((q) => !q.low), low = border.filter((q) => q.low);
     place(inst(clumpGeo(3, 6, 9, 72), tall.length), tall);
     place(inst(clumpGeo(2, 2.2, 3.2, 73), low.length), low);

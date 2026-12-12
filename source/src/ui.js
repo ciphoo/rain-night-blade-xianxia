@@ -4,7 +4,8 @@ import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, T
 import { QUALITY } from './gfx.js';
 import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
-import { VP } from './vp.js';
+import { VP, getMode } from './vp.js';
+import { HALF } from './layout.js';
 
 // ============================================================
 // 界面：标题 / 营地（出战·仓库·行商·营帐）/ 局内 HUD / 行囊 / 结算
@@ -272,6 +273,9 @@ export class UI {
     const gq = this.gfx, cur = gq.qAuto ? 'auto' : String(gq.q);
     h += '</div><div class="sec">画质</div><div class="shop"><div class="si"><div class="sn">画质</div><div class="sd">当前：' + QUALITY[gq.q].name + '。自动会按帧率升降档；手动固定后不再自动切换。</div><div class="qrow">'
       + [['auto', '自动'], ['0', '低'], ['1', '中'], ['2', '高']].map((k) => '<button data-act="q" data-k="' + k[0] + '"' + (cur === k[0] ? ' class="on"' : '') + '>' + k[1] + '</button>').join('') + '</div></div></div>';
+    const nm = getMode();
+    h += '<div class="sec">刘海适配</div><div class="shop"><div class="si"><div class="sn">刘海适配</div><div class="sd">「满幅偏移」：画面按整屏铺满，刘海只压场景边缘，工具栏遮住的是场景外围，操作区始终落在安全区内（默认）。「整块避让」：渲染区整体避开刘海与工具栏，操作区绝不会被切，但画面小一圈。</div><div class="qrow">'
+      + [['full', '满幅偏移'], ['inset', '整块避让']].map((k) => '<button data-act="notch" data-k="' + k[0] + '"' + (nm === k[0] ? ' class="on"' : '') + '>' + k[1] + '</button>').join('') + '</div></div></div>';
     return h + '<div class="sec">存档</div><div class="tip"><button class="mini danger" data-act="reset">清空存档重来</button></div>';
   }
   _act(act, d) {
@@ -298,6 +302,7 @@ export class UI {
       case 'reset': if (window.confirm('清空存档？银两、仓库、升级都会没。')) { g.campAct('reset'); this.sel = null; this.renderCamp(); } break;
       case 'note': saveState.dismissed = true; this.renderCamp(); break;
       case 'q': if (this.on.quality) this.on.quality(d.k); this.renderCamp(); click(); break;
+      case 'notch': if (this.on.notch) this.on.notch(d.k); this.renderCamp(); click(); break;
       case 'camp': if (this.on.camp) this.on.camp(); break;
       case 'rsell': g.sellValuables(g.result && g.result.finale); if (this.on.camp) this.on.camp(); break;
       case 'resume': if (this.on.pause) this.on.pause(false); break;
@@ -499,13 +504,19 @@ export class UI {
     }
     for (; k < A.length; k++) if (A[k].style.display !== 'none') A[k].style.display = 'none';
   }
+  /* 小地图（第五批：世界放大到 96m×96m，132px 的全图已经看不清身边的东西）。
+     两层画在同一个 132px 框里，不额外占 HUD：
+     ① 全图 —— 负责「我在哪、撤离点在哪、朝哪走」（撤离点 / 警戒的敌人 / 墙 / 主角视野圈）；
+     ② 左下角一个跟随放大窗 —— 负责「身边有什么」（容器 / 敌人 / 墙），±15 米。
+     全图上不逐个画容器（57 个挤在 132px 里会糊成一团），容器挪到放大窗里。 */
   _mini() {
-    const g = this.game, cv = $('mini'), c = cv.getContext('2d'), S = cv.width, k = Math.SQRT1_2, s = S / (72 * 1.4142 + 6), o = S / 2;
+    const g = this.game, H = HALF, k = Math.SQRT1_2;
+    const cv = $('mini'), c = cv.getContext('2d'), S = cv.width, s = S / (H * 2 * 1.4142 + 6), o = S / 2;
     c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, S, S);
     c.setTransform(k * s, -k * s, k * s, k * s, o, o);
-    c.fillStyle = 'rgba(8,13,20,0.74)'; c.fillRect(-36, -36, 72, 72);
-    c.fillStyle = 'rgba(70,84,104,0.42)'; c.fillRect(-20, -34, 40, 22);
-    c.fillStyle = 'rgba(40,70,44,0.35)'; c.fillRect(-36, 10, 72, 26);
+    c.fillStyle = 'rgba(8,13,20,0.74)'; c.fillRect(-H, -H, H * 2, H * 2);
+    c.fillStyle = 'rgba(70,84,104,0.42)'; c.fillRect(-20.4, -34.4, 40.8, 22.4);        // 黑风寨
+    c.fillStyle = 'rgba(40,70,44,0.35)'; c.fillRect(-H, 9.5, H * 2, H - 9.5);         // 南竹林
     for (const sd of g.world.solids) {
       if (!sd.sight) { if (sd.h === 1.6) { c.fillStyle = '#d9a05a'; c.fillRect(sd.x0, sd.z0, sd.x1 - sd.x0, sd.z1 - sd.z0); } continue; }   // 路障（拒马）单独标出来
       c.fillStyle = sd.h > 3 ? 'rgba(160,170,186,0.9)' : 'rgba(118,128,144,0.75)';
@@ -513,20 +524,55 @@ export class UI {
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
     const mp = (x, z) => ({ x: o + s * k * (x + z), y: o + s * k * (z - x) });
-    c.fillStyle = '#e8c060';
-    for (const ct of g.containers) { if (ct.done) continue; const p = mp(ct.x, ct.z); c.fillRect(p.x - 2, p.y - 2, 4, 4); }
+    const h = g.hero, fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+    // 主角周围的可见范围（相机大致看 14 米）
+    c.strokeStyle = 'rgba(200,225,255,0.22)'; c.lineWidth = 1.5;
+    c.beginPath(); c.arc(o + s * k * (h.x + h.z), o + s * k * (h.z - h.x), 14 * s, 0, 6.2832); c.stroke();
+    // 撤离点
     c.lineWidth = 2.5;
     for (const x of g.world.extracts) {
       const p = mp(x.x, x.z), lock = x.need ? !g.bag.has('token') : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
       c.strokeStyle = lock ? '#ff6a50' : wait ? '#ffc24a' : '#7dffa0'; c.beginPath(); c.arc(p.x, p.y, 7, 0, 6.2832); c.stroke();
     }
+    // 有警觉的敌人
     for (const e of g.enemies) {
       if (e.dead || !e.alert) continue;
       const p = mp(e.x, e.z); c.fillStyle = '#ff5040'; c.beginPath(); c.arc(p.x, p.y, 3.2, 0, 6.2832); c.fill();
     }
-    const h = g.hero, p = mp(h.x, h.z), fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
+    // 主角
+    const p = mp(h.x, h.z);
     c.save(); c.translate(p.x, p.y); c.rotate(Math.atan2(fz - fx, fx + fz));
     c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(8, 0); c.lineTo(-5, 5); c.lineTo(-2, 0); c.lineTo(-5, -5); c.closePath(); c.fill();
     c.restore();
+    // ---- 跟随放大窗（画在全图左下角，主角周围 ±15 米）----
+    const IS = Math.round(S * 0.55), R = 15, ix = 4, iy = S - IS - 4, zs = IS / (R * 2 * 1.4142 + 3), zo = IS / 2;
+    const hx = h.x, hz = h.z;
+    c.save();
+    c.beginPath(); c.rect(ix, iy, IS, IS); c.clip();
+    c.fillStyle = 'rgba(6,10,16,0.92)'; c.fillRect(ix, iy, IS, IS);
+    c.setTransform(k * zs, -k * zs, k * zs, k * zs, ix + zo - k * zs * (hx + hz), iy + zo - k * zs * (hz - hx));
+    for (const sd of g.world.solids) {
+      if (!sd.sight) continue;
+      c.fillStyle = sd.h > 3 ? 'rgba(160,170,186,0.9)' : 'rgba(118,128,144,0.75)';
+      c.fillRect(sd.x0, sd.z0, sd.x1 - sd.x0, sd.z1 - sd.z0);
+    }
+    c.fillStyle = '#e8c060';
+    for (const ct of g.containers) {
+      if (ct.done || ct.isCorpse) continue;
+      if (Math.abs(ct.x - hx) > R || Math.abs(ct.z - hz) > R) continue;
+      c.fillRect(ct.x - 1.1, ct.z - 1.1, 2.2, 2.2);
+    }
+    for (const e of g.enemies) {
+      if (e.dead) continue;
+      if (Math.abs(e.x - hx) > R || Math.abs(e.z - hz) > R) continue;
+      c.fillStyle = e.alert ? '#ff5040' : 'rgba(255,120,90,0.6)';
+      c.beginPath(); c.arc(e.x, e.z, 1.3, 0, 6.2832); c.fill();
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.save(); c.translate(ix + zo, iy + zo); c.rotate(Math.atan2(fz - fx, fx + fz));
+    c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(9, 0); c.lineTo(-6, 5.5); c.lineTo(-2, 0); c.lineTo(-6, -5.5); c.closePath(); c.fill();
+    c.restore();
+    c.restore();
+    c.strokeStyle = 'rgba(232,201,138,0.6)'; c.lineWidth = 2; c.strokeRect(ix, iy, IS, IS);
   }
 }

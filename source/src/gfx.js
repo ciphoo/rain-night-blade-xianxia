@@ -4,7 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { ScenePass, CompositeShader, FinalShader } from './post.js';
-import { sync } from './vp.js';
+import { sync, CANVAS } from './vp.js';
 
 const _lv = new THREE.Vector3(), _fw = new THREE.Vector3();
 
@@ -409,9 +409,9 @@ export class Gfx {
     } else this._qGood = 0;
   }
   resize() {
-    // 可视视口（iOS Safari 的工具栏/刘海只在这层看得见）：渲染尺寸、反射 RT、相机宽高比都按看得见的那块算
-    const q = QUALITY[this.q], v = sync();
-    const w = v.w, h = v.h;
+    // 画布矩形（iOS Safari 的工具栏/刘海按 vp.js 的「刘海适配」方案算）：渲染尺寸、反射 RT、相机宽高比都按画布算
+    const q = QUALITY[this.q]; sync();
+    const w = CANVAS.w, h = CANVAS.h;
     const pr = Math.min(window.devicePixelRatio || 1, q.pr);
     this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(pr); this.composer.setSize(w, h);

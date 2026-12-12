@@ -66,7 +66,8 @@ export class Game {
   _mkPools() {
     this.pool = { bandit: [], archer: [], gunner: [], shield: [], boss: [] };
     // 池子按「每局同时在场的最大编制」预留（含巡夜队与「劫」的加派）；增援是后加的，不够时现建
-    for (const [k, n] of [['bandit', 31], ['archer', 9], ['gunner', 5], ['shield', 7], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
+    // 第五批：世界放大，敌人 28 → 53，池子同步放大（53 + 寨主 + 加派 5 + 增援 5 + 巡夜 2 = 66）
+    for (const [k, n] of [['bandit', 44], ['archer', 15], ['gunner', 9], ['shield', 11], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
     this.arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 1.1);
     this.arrowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.5, 0.7) });
     this.arrowMatMine = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 2.0, 3.0) });
@@ -742,6 +743,10 @@ export class Game {
     if (h.state === 'dead' || this.state !== 'raid') return;
     if (h.inv > 0) { if (h.invFrom === 'dash' && !h.perfDone) this._perfectDodge(); return; }
     dmg = Math.max(1, Math.round(dmg * this.diff.dmg * (1 - this.stats.red)));
+    // 接应点庇护（第五批）：世界放大后主角要在接应点站 40 多秒（撤离路程 1.45 倍），
+    // 站着挨刀扛不住就是必死。接应的人还没到、主角又蹲在接应点里时，贼人的刀砍不到实处 —— 伤害减半。
+    if (this.ex && !this.ex.need && this.raidT < this.exOpenAt
+        && Math.hypot(h.x - this.ex.x, h.z - this.ex.z) < this.ex.r + 2.5) dmg = Math.max(1, Math.round(dmg * 0.5));
     h.hp -= dmg; this.stat.hurt += dmg; h.calm = 0;
     if (this.exT > 0) this.exHit = 0.6;   // 撤离读条被打：0.6 秒内不再推进，并且往回掉
     this.gfx.hurt = 1; this.cam.shake = Math.max(this.cam.shake, 0.6); this.stop = Math.max(this.stop, 0.06);

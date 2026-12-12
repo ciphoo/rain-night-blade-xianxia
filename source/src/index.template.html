@@ -9,10 +9,14 @@
 <title>雨夜刀 · 夜探黑风寨</title>
 <style>
 :root{--gold:#e8c98a;--red:#c8102e;--ink:#05070d;--serif:"Noto Serif SC","Source Han Serif SC","Songti SC","STSong","SimSun","AR PL UMing CN","Noto Serif CJK SC",serif}
-html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;font-family:var(--serif);color:#e8e2d4}
-#c{position:fixed;left:var(--vvleft,0px);top:var(--vvtop,0px);width:var(--vvw,100%);height:var(--vvh,100%);display:block;touch-action:none}
+html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;font-family:var(--serif);color:#e8e2d4}
+/* 画布矩形由 vp.js 按「刘海适配」方案算好写进 CSS 变量：
+   方案 A 整块避让 = 缩进安全区；方案 B 满幅偏移 = 按布局视口铺满（相机偏移把动作区挪进安全区） */
+#c{position:fixed;left:var(--cleft,0px);top:var(--ctop,0px);width:var(--cwidth,100%);height:var(--cheight,100%);display:block;touch-action:none}
 #ui{position:fixed;left:var(--vvleft,0px);top:var(--vvtop,0px);width:var(--vvw,100%);height:var(--vvh,100%);pointer-events:none;overflow:hidden}
-#ui button{pointer-events:auto;font-family:inherit;color:inherit;cursor:pointer;outline:none;-webkit-appearance:none;appearance:none}
+/* iOS Safari 从 10 起忽略 user-scalable=no：可点的东西一律 touch-action:manipulation（禁双击缩放、保留点击），
+   游戏区（画布 / 虚拟按键）touch-action:none（连双指捏合也禁）。行囊 / 营帐 / 结算面板保持 pan-y 能滚动。 */
+#ui button{pointer-events:auto;font-family:inherit;color:inherit;cursor:pointer;outline:none;-webkit-appearance:none;appearance:none;touch-action:manipulation}
 .hide{display:none!important}
 @keyframes pulse{50%{opacity:.5}}
 

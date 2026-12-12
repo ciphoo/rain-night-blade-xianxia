@@ -54,7 +54,8 @@ export class Nav {
     const hf = (c) => { const dx = Math.abs((c % n) - tix), dz = Math.abs(((c / n) | 0) - tiz); return dx + dz + (Math.SQRT2 - 2) * Math.min(dx, dz); };
     g[s] = 0; f[s] = hf(s); from[s] = -1; mark[s] = st; this._push(s);
     let found = false, guard = 0;
-    while (heap.length && guard++ < 30000) {
+    // 网格从 72×72 放大到 96×96（第五批），一次 A* 可能弹出更多格子，搜索上限跟着放大
+    while (heap.length && guard++ < 240000) {
       const c = this._pop(); if (c === t) { found = true; break; }
       const cx = c % n, cz = (c / n) | 0, gc = g[c];
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {

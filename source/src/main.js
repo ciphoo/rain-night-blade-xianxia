@@ -8,15 +8,20 @@ import { CharLib } from './actors.js';
 import { IsoCam } from './iso.js';
 import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf } from './items.js';
 import { genLayout, validate, ZONE_K, zoneOf } from './layout.js';
-import { VP, watch } from './vp.js';
+import { VP, CANVAS, watch, getMode, setMode, loadMode, applyCamera } from './vp.js';
+import { installZoomGuard } from './zoom.js';
 
 const canvas = document.getElementById('c');
 const gfx = new Gfx(canvas);
+/* iOS Safari 连点缩放 / 双指捏合：装上拦截（统计挂在 window.__zoom） */
+installZoomGuard();
+/* 刘海适配：营帐页里选的方案（满幅偏移 / 整块避让）记在 localStorage，读出来立刻生效 */
+loadMode();
 const cam = new IsoCam(gfx.camera);
 // 等轴相机自己管视场角：Gfx 的 resize 之后改回 30°
-// 宽高比用可视视口（Safari 工具栏展开时布局视口比看得见的宽）
+// 宽高比用「画布矩形」（Safari 工具栏展开时画布按布局视口铺满，见 vp.js）
 const rz = gfx.resize.bind(gfx);
-gfx.resize = () => { rz(); cam.resize(VP.w / VP.h); };
+gfx.resize = () => { rz(); cam.resize(CANVAS.w / CANVAS.h); applyCamera(cam.cam); };
 gfx.resize();
 /* 画质：营帐页选的档位记在 localStorage，下次打开直接生效（没选过就是自动） */
 const QKEY = 'rainblade25d.q';
@@ -46,6 +51,7 @@ ui.on = {
   click: () => audio.sfx('click'),
   mute: () => { audio.setMuted(!audio.muted); return audio.muted; },
   quality: (k) => { const auto = k === 'auto'; gfx.setQuality(auto ? gfx.q : +k, auto); try { localStorage.setItem(QKEY, auto ? 'auto' : String(gfx.q)); } catch (e) { /* 存不了就算了 */ } },
+  notch: (m) => { setMode(m); gfx.resize(); ui.relayout(); },
   pause: (p) => { paused = p === undefined ? !paused : p; ui.setPause(paused); last = -1; }
 };
 audio.music('m_title');
@@ -84,6 +90,12 @@ window.__G = {
   // 第三批实测用：经济 / 布局模块的纯函数（状态只读，测试自己造数据）
   M: { LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, genLayout, validate, ZONE_K, zoneOf },
   q: (i) => gfx.setQuality(i, false), frames: () => frames, pause: (p) => { paused = p; },
+  // 第五批：刘海适配方案（营帐页可切）+ 当前几何（画布矩形 / 被遮住的边 / 相机偏移）
+  notch: {
+    get: getMode, set: (m) => { ui.on.notch(m); return getMode(); },
+    canvas: () => Object.assign({}, CANVAS), vp: () => Object.assign({}, VP),
+    view: () => { const c = gfx.camera; return c.view ? { enabled: c.view.enabled, fullW: c.view.fullWidth, fullH: c.view.fullHeight, x: c.view.offsetX, y: c.view.offsetY, w: c.view.width, h: c.view.height } : null; }
+  },
   snap: () => { tick(0.016); return canvas.toDataURL('image/jpeg', 0.92); },
   step: (dt) => logic(dt),
   sim: (sec, step) => { const s = step || 1 / 60, n = Math.round(sec / s); for (let i = 0; i < n; i++) logic(s); return game.state; }
