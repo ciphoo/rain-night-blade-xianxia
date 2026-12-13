@@ -37,10 +37,11 @@ export class IsoCam {
   }
 }
 
-/* 输入状态：键盘 / 浮动摇杆合成方向；斩是「按下出刀、按住蓄力」，闪 / 搜 / 药 / 绝是「按一下」 */
+/* 输入状态：键盘 / 浮动摇杆合成方向；斩是「按下出刀、按住蓄力」，闪 / 搜 / 药 / 绝 / 用是「按一下」 */
 export class Input {
   constructor() {
     this.ix = 0; this.iy = 0; this.atk = false; this.atkPressed = false; this.dash = false; this.search = false; this.heal = false; this.ult = false;
+    this.use = false;   // 第六批：「用」——推箱当掩体 / 给竹丛和箱子点火
     this.keys = {}; this.stick = { on: false, id: -1, x0: 0, y0: 0, dx: 0, dy: 0 };
     this.mouse = { x: 0, y: 0, down: false, moved: -9 }; this.touch = false; this.t = 0;
   }

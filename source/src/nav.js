@@ -8,16 +8,43 @@ export class Nav {
     this.rebuild(solids);
     this.g = new Float32Array(n * n); this.f = new Float32Array(n * n); this.from = new Int32Array(n * n); this.mark = new Uint32Array(n * n); this.stamp = 0; this.heap = [];
   }
-  // 每局换布局后重新铺一遍阻挡格（网格尺寸不变，缓冲区复用）
-  rebuild(solids) {
+  // 每局换布局后重新铺一遍阻挡格（网格尺寸不变，缓冲区复用）。
+  // 第六批：给了 r（{x0,z0,x1,z1}）就只重算这一块 —— 砍倒一棵树 / 推走一只箱子时不必把 9216 个格子全查一遍
+  rebuild(solids, r) {
     const half = this.half, n = this.n, rad = this.rad, block = this.block;
-    for (let iz = 0; iz < n; iz++) for (let ix = 0; ix < n; ix++) {
+    let ix0 = 0, ix1 = n - 1, iz0 = 0, iz1 = n - 1;
+    if (r) {
+      const m = rad + 1;
+      ix0 = Math.max(0, Math.floor(r.x0 - m + half)); ix1 = Math.min(n - 1, Math.floor(r.x1 + m + half));
+      iz0 = Math.max(0, Math.floor(r.z0 - m + half)); iz1 = Math.min(n - 1, Math.floor(r.z1 + m + half));
+    }
+    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
       const x = ix - half + 0.5, z = iz - half + 0.5;
       let b = 0;
       if (Math.abs(x) > half - 1.2 || Math.abs(z) > half - 1.2) b = 1;
       else for (const s of solids) { if (x > s.x0 - rad && x < s.x1 + rad && z > s.z0 - rad && z < s.z1 + rad) { b = 1; break; } }
       block[iz * n + ix] = b;
     }
+  }
+  // 从 (sx,sz) 出发能不能走到 (tx,tz)：物件系统用它判断「这根倒木会不会把路彻底堵死」
+  linked(sx, sz, tx, tz) {
+    const n = this.n, s = this.near(sx, sz), t = this.near(tx, tz);
+    if (s < 0 || t < 0) return false;
+    if (s === t) return true;
+    const seen = this._seen || (this._seen = new Uint8Array(n * n)); seen.fill(0);
+    const st = [s]; seen[s] = 1;
+    while (st.length) {
+      const c = st.pop(), cx = c % n, cz = (c / n) | 0;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue;
+        const jx = cx + dx, jz = cz + dz; if (jx < 0 || jz < 0 || jx >= n || jz >= n) continue;
+        const j = jz * n + jx; if (this.block[j] || seen[j]) continue;
+        if (dx && dz && (this.block[cz * n + jx] || this.block[jz * n + cx])) continue;
+        if (j === t) return true;
+        seen[j] = 1; st.push(j);
+      }
+    }
+    return false;
   }
   cell(x, z) { const n = this.n, h = this.half, ix = Math.floor(x + h), iz = Math.floor(z + h); return (ix < 0 || iz < 0 || ix >= n || iz >= n) ? -1 : iz * n + ix; }
   walk(x, z) { const c = this.cell(x, z); return c >= 0 && !this.block[c]; }

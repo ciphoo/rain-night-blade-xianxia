@@ -17,7 +17,7 @@ const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + 
 // 触屏设备只看主指针：Windows 上没有触摸屏的 Edge 也会报 maxTouchPoints > 0，拿它判断会让桌面玩家看到虚拟按键和触屏文案
 const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const isEq = (d) => d.c === 'weapon' || d.c === 'armor' || d.c === 'charm';
-const PAD_KEYS = ['bBag', 'bHeal', 'bSearch', 'bDash', 'bUlt', 'bAtk'];
+const PAD_KEYS = ['bBag', 'bHeal', 'bSearch', 'bDash', 'bUlt', 'bUse', 'bAtk'];   // 第六批：「用」也一起参与平台角标避让
 const descOf = (d) => d.d || '来历不明';   // 没有文案的物品（老物品 / 坏档里混进来的）不再显示字面量 undefined
 
 function chip(id, attrs, cls) {
@@ -44,6 +44,7 @@ export class UI {
     this.bribe = 0; this._padT = 0; this._padLift = 0;   // 打点接应的金额；角标避让的采样计时与当前抬升量
     this.hintT = 0; this.miniT = 0; this._nearC = null;
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._lab = ''; this._cd = -1;
+    this._fl = -1; this._pt = 0; this._pn = null; this._pu = null;   // 第六批：火折子数、身边物件的采样计时与缓存
     const mk = $('marks');
     for (let i = 0; i < 36; i++) { const el = document.createElement('i'); el.className = 'mk'; el.textContent = '!'; mk.appendChild(el); this.marks.push(el); }
     const ar = $('arrows');
@@ -57,7 +58,7 @@ export class UI {
   /* 触屏 / 桌面两套界面：标题页按键提示、虚拟按键、行囊面板靠左（#ui.touchui） */
   _syncInputMode() {
     const t = this._touchUI();
-    $('keys').textContent = t ? '左半屏拖动走位 · 点「斩」出刀、按住蓄力 ·「闪」躲红圈 ·「绝」放绝技 ·「搜」搜刮 ·「药」疗伤' : 'WASD 走位 · J / 鼠标左键 出刀（按住蓄力）· 空格 闪避 · L 绝技 · E 搜刮 · Q 服药 · Tab 行囊';
+    $('keys').textContent = t ? '左半屏拖动走位 · 点「斩」出刀、按住蓄力 ·「闪」躲红圈 ·「绝」放绝技 ·「搜」搜刮 ·「药」疗伤 ·「用」推箱 / 点火' : 'WASD 走位 · J / 鼠标左键 出刀（按住蓄力）· 空格 闪避 · L 绝技 · E 搜刮 · Q 服药 · C 用（推箱 / 点火）· Tab 行囊';
     $('ui').classList.toggle('touchui', t);
     if (this.game && this.game.state === 'raid') show($('pad'), t);
   }
@@ -77,7 +78,7 @@ export class UI {
   }
   /* 可视视口变了（Safari 工具栏展开/收起、旋屏）：重判朝向，让按键避让重新采样 */
   relayout() { this._orient(); this._padT = 0; }
-  raidHint() { return this._touchUI() ? '左半屏拖动走位 · 点「斩」出刀，按住蓄力 · 红圈用「闪」躲 ·「绝」放绝技' : 'WASD 走位 · J / 鼠标左键出刀，按住蓄力 · 空格闪避 · L 绝技 · E 搜刮'; }
+  raidHint() { return this._touchUI() ? '左半屏拖动走位 · 点「斩」出刀，按住蓄力 · 红圈用「闪」躲 ·「绝」放绝技 ·「用」推箱 / 点火' : 'WASD 走位 · J / 鼠标左键出刀，按住蓄力 · 空格闪避 · L 绝技 · E 搜刮 · C 用'; }
   _disarm() { this.abandonArmed = false; $('pAbandon').textContent = '弃刀而逃'; $('pWarn').textContent = '弃刀而逃视同身死：行囊与装备全丢'; }
 
   // ---------------- 输入接线 ----------------
@@ -127,6 +128,7 @@ export class UI {
     hold('bSearch', () => { I.search = true; });
     hold('bHeal', () => { I.heal = true; });
     hold('bBag', () => this.toggleBag());
+    hold('bUse', () => { I.use = true; });   // 第六批：「用」推箱 / 点火
     $('pause').addEventListener('click', (e) => { if (this.on.pause) this.on.pause(); e.currentTarget.blur(); });   // 点完就让出焦点：否则之后按空格 / 回车会再触发一次这个按钮
     $('title').addEventListener('click', () => { if (this.on.start) this.on.start(); });
     $('ui').addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) { this._act(el.dataset.act, el.dataset); el.blur(); } });
@@ -143,11 +145,12 @@ export class UI {
       else if (e.code === 'KeyL' || e.code === 'KeyR') { if (s === 'raid') I.ult = true; }
       else if (e.code === 'KeyE' || e.code === 'KeyF') { if (s === 'raid') I.search = true; }
       else if (e.code === 'KeyQ' || e.code === 'KeyH') { if (s === 'raid') I.heal = true; }
+      else if (e.code === 'KeyC' || e.code === 'KeyG') { if (s === 'raid') I.use = true; }   // 第六批：「用」推箱 / 点火
       else if (e.code === 'Escape' || e.code === 'KeyP') { if (s === 'raid') { if (this.bagOpen) this.toggleBag(false); else if (this.on.pause) this.on.pause(); } }
       else if (e.code === 'Enter') { if (s === 'title') this.on.start && this.on.start(); }
     });
     window.addEventListener('keyup', (e) => { I.keys[e.code] = false; if (e.code === 'KeyJ' || e.code === 'KeyK') I.atk = false; });
-    window.addEventListener('blur', () => { I.keys = {}; I.atk = false; I.atkPressed = false; I.ult = false; I.mouse.down = false; st.on = false; st.dx = st.dy = 0; show($('stick'), false); });
+    window.addEventListener('blur', () => { I.keys = {}; I.atk = false; I.atkPressed = false; I.ult = false; I.use = false; I.mouse.down = false; st.on = false; st.dx = st.dy = 0; show($('stick'), false); });
     window.addEventListener('resize', () => this._orient());
   }
 
@@ -162,10 +165,11 @@ export class UI {
     show($('hud'), true); this._syncInputMode(); this._orient(); this._disarm();
     this.bagOpen = false; this.bagSel = -1; this.bagDirty = true; this._nearC = null;
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._cd = -1;
+    this._fl = -1; this._pt = 0; this._pn = null; this._pu = null;   // 第六批：换局重置火折子显示与身边物件缓存
     this._qi = -1; this._ch = -1; this._bhp = -1; this._bpo = -1; this._bossOn = false; show($('boss'), false);
     this.floats.forEach((f) => f.el.remove()); this.floats.length = 0;
   }
-  setPause(p) { this.paused = p; show($('pauseBox'), p); if (!p) this._disarm(); }
+  setPause(p) { this.paused = p; show($('pauseBox'), p); if (!p) this._disarm(); else this.input.use = false; }   // 第六批：暂停时清掉「用」，恢复后不会冷不丁推箱子 / 点火
   toggleBag(on) {
     if (this.game.state !== 'raid') return;
     this.bagOpen = on === undefined ? !this.bagOpen : on; this.bagSel = -1;
@@ -396,8 +400,12 @@ export class UI {
     if (hp !== this._hp) { this._hp = hp; $('hpBar').firstChild.style.width = (hp * 100).toFixed(1) + '%'; $('hpTxt').textContent = Math.ceil(h.hp) + ' / ' + h.maxHp; }
     const tl = Math.ceil(g.timeLeft);
     if (tl !== this._tl) { this._tl = tl; $('clockTxt').textContent = fmt(g.timeLeft); $('clock').classList.toggle('late', g.timeLeft <= 60); }
-    const b = g.bag, bu = b.used() + '/' + b.cap();
-    if (bu !== this._bu || g.stat.value !== this._val) { this._bu = bu; this._val = g.stat.value; $('bagInfo').innerHTML = '行囊 <b>' + bu + '</b> 格<br>估值 <b>¥' + g.stat.value + '</b>'; }
+    const b = g.bag, bu = b.used() + '/' + b.cap(), fl = h.flint || 0;
+    if (bu !== this._bu || g.stat.value !== this._val || fl !== this._fl) {
+      this._bu = bu; this._val = g.stat.value; this._fl = fl;
+      $('bagInfo').innerHTML = '行囊 <b>' + bu + '</b> 格<br>估值 <b>¥' + g.stat.value + '</b> · 火折 <b>' + fl + '</b>';   // 第六批：火折子（点火用）
+      $('useN').textContent = fl;
+    }
     const cd = h.dashCdMax > 0 ? Math.round(h.dashCd / h.dashCdMax * 50) / 50 : 0;
     if (cd !== this._cd) { this._cd = cd; $('bDash').style.setProperty('--cd', cd); }
     // 内劲条 + 绝技键；「斩」键上的蓄力环
@@ -411,11 +419,18 @@ export class UI {
     if (ch !== this._ch) { this._ch = ch; $('bAtk').style.setProperty('--ch', ch); }
     const hc = g.healCount();
     if (hc !== this._hc) { this._hc = hc; $('healN').textContent = hc; $('bHeal').style.opacity = hc ? 1 : 0.45; }
-    const near = g.near, ns = near ? near.kind + (near.lock ? 'L' : '') : '';
+    // 第六批：身边能「用」的物件（箱子可推 / 竹丛可点 / 枯树要拿刀砍），和「搜」的提示合成一条
+    this._pt -= rdt;
+    if (this._pt <= 0) { this._pt = 0.1; this._pn = g.props && g.state === 'raid' ? g.props.nearest(h.x, h.z, 2.4) : null; }
+    const near = g.near, pn = this._pn, ns = (near ? near.kind + (near.lock ? 'L' : '') : '') + '|' + (pn ? pn.type + (pn.pushed ? 'P' : '') + (pn.state === 'stake' ? 'S' : '') : '');
     if (ns !== this._ns) {
       this._ns = ns; $('bSearch').classList.toggle('on', !!near);
-      if (near && g.state === 'raid') this.hint((this._touchUI() ? '点「搜」翻 ' : '按 E 翻 ') + CONT[near.kind].n, 2.5);
+      const T = this._touchUI(), u = T ? '点「用」' : '按 C ';
+      let t = near ? (T ? '点「搜」翻 ' : '按 E 翻 ') + CONT[near.kind].n : '';
+      if (pn) t += (t ? ' · ' : '') + (pn.type === 'tree' ? '拿刀砍倒枯树：砸人、挡箭、挡视线' : pn.type === 'bamboo' ? (pn.state === 'stake' ? u + '点火引敌' : u + '点火引敌 · 砍倒成竹签阵') : pn.pushed ? u + '点火（货会烧掉）' : u + '推走当掩体');
+      if (t && g.state === 'raid') this.hint(t, 2.5);
     }
+    if (pn !== this._pu) { this._pu = pn; $('bUse').classList.toggle('on', !!pn && pn.type !== 'tree'); }
     let lab = '', pr = -1;
     if (h.state === 'search' && h.search) { lab = '搜刮 ' + CONT[h.search.c.kind].n; pr = h.search.t / h.search.dur; }
     else if (g.ex && g.exT > 0) { lab = '撤离中 · ' + g.ex.n + (g.exHot ? ' · 有人追，读条减半' : ''); pr = g.exT; }

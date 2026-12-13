@@ -29,7 +29,8 @@ function segDist(px, pz, a, b) {
 const ROCKS = [[-9, 20, 1.2], [9, 26, 1.0], [-26, 14, 1.3], [24, 30, 1.1], [2, 14, 0.9], [-14, 31, 1.0], [27, 19, 1.2], [-27, 24, 0.9]];
 function buildStatic() {
   const S = [], sight = [];
-  const add = (x0, z0, x1, z1, h, sg) => { const s = { x0, z0, x1, z1, h, sight: !!sg }; S.push(s); if (sg) sight.push(s); return s; };
+  // own：第六批「物件互动」用的归属标记 —— 运行时靠它把碰撞体和树 / 竹丛 / 容器对上号（只读，不影响寻路与校验）
+  const add = (x0, z0, x1, z1, h, sg, own) => { const s = { x0, z0, x1, z1, h, sight: !!sg, own: own || null }; S.push(s); if (sg) sight.push(s); return s; };
   const W = FORT_Z;
   // ---- 黑风寨 ----
   add(-20.4, W - 0.4, -3, W + 0.4, 3.4, 1); add(3, W - 0.4, 20.4, W + 0.4, 3.4, 1);
@@ -55,7 +56,7 @@ function buildStatic() {
   add(1, 2.3, 4, 3.5, 1.0, 0);                // 货摊
   add(-5, -6.6, -1.5, -6.1, 1.1, 0); add(4.5, -9.4, 7.5, -8.9, 1.2, 0);                    // 矮墙
   add(-4.4, 5.4, -2.4, 6.8, 1.0, 0);          // 板车
-  add(18.6, -1.6, 19.6, -0.6, 5, 0);          // 枯树
+  add(18.6, -1.6, 19.6, -0.6, 5, 0, 'tree0');   // 枯树（第六批：可砍倒）
   // ---- 竹林 ----
   add(-21.2, 18.8, -18.8, 21.2, 2.4, 1);      // 土地庙
   for (const [x, z] of [[15, 20.5], [18.5, 20.5], [15, 23.5], [18.5, 23.5]]) add(x - 0.15, z - 0.15, x + 0.15, z + 0.15, 2.2, 0);
@@ -266,17 +267,22 @@ const CORE_STATIC = buildStatic();
 /* 静态碰撞体 = 核心区 + 外圈景物 + 外圈竹丛 */
 function buildAllSolids() {
   const S = CORE_STATIC.solids.slice(), sight = CORE_STATIC.sight.slice();
+  let ti = 1;
   for (const p of OUTER.props) {
     if (p.t === 'fence' || p.t === 'tent') continue;                 // 篱笆 / 帐篷不挡路
-    if (p.r != null) { const r = p.r; S.push({ x0: p.x - r, z0: p.z - r, x1: p.x + r, z1: p.z + r, h: p.h, sight: false }); continue; }
+    if (p.r != null) { const r = p.r; S.push({ x0: p.x - r, z0: p.z - r, x1: p.x + r, z1: p.z + r, h: p.h, sight: false, own: p.t === 'tree' ? 'tree' + (ti++) : null }); continue; }
     const hw = p.w / 2, hd = p.d / 2;
-    S.push({ x0: p.x - hw, z0: p.z - hd, x1: p.x + hw, z1: p.z + hd, h: p.h, sight: p.t === 'tower' });
+    S.push({ x0: p.x - hw, z0: p.z - hd, x1: p.x + hw, z1: p.z + hd, h: p.h, sight: p.t === 'tower', own: null });
     if (p.t === 'tower') sight.push(S[S.length - 1]);
   }
-  for (const b of OUTER_BAMBOO) S.push({ x0: b.x - 0.45, z0: b.z - 0.45, x1: b.x + 0.45, z1: b.z + 0.45, h: 4, sight: false });
+  OUTER_BAMBOO.forEach((b, i) => S.push({ x0: b.x - 0.45, z0: b.z - 0.45, x1: b.x + 0.45, z1: b.z + 0.45, h: 4, sight: false, own: 'ob' + i }));
   return { solids: S, sight, rocks: ROCKS };
 }
 export const STATIC = buildAllSolids();
+/* 第六批：可砍倒的枯树清单（核心区那棵 + 外圈荒野的枯树）。下标与碰撞体上的 own 标签 tree0 / tree1… 一一对应 */
+export const CORE_TREE = { x: 19.1, z: -1.1, r: 0.5, h: 4.6, rot: 0.4 };
+export const TREES = [CORE_TREE].concat(OUTER.props.filter((p) => p.t === 'tree').map((p) => ({ x: p.x, z: p.z, r: p.r, h: p.h, rot: p.rot })));
+export const ARENA_RECT = ARENA;   // 寨主院子禁区：物件互动（倒木 / 推箱）不许伸进去
 
 /* 固定光源（第三批前 map.js _layout 的 L() 列表里不随布局走的那些）。两个撤离点的灯、起火点、巡夜灯笼是动态的，见 World.applyLayout */
 export const LIGHTS = [
@@ -458,13 +464,14 @@ function tryGen(seed, openId) {
   return L;
 }
 
-/* 这一局用到的全部碰撞体：静态 + 容器 + 路障 + 竹丛 + 撤离门柱 */
+/* 这一局用到的全部碰撞体：静态 + 容器 + 路障 + 竹丛 + 撤离门柱。
+   own 标签（第六批）：容器 c0…、竹丛 b0… —— 运行时物件系统靠它改写 / 撤掉某一件的碰撞体 */
 export function solidsOf(L) {
   const S = STATIC.solids.slice();
-  for (const c of L.containers) S.push({ x0: c.x - 0.45, z0: c.z - 0.45, x1: c.x + 0.45, z1: c.z + 0.45, h: 0.8, sight: false });
-  for (const b of L.barriers) S.push({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, h: 1.6, sight: false });
-  for (const q of L.bamboo) S.push({ x0: q.x - 0.45, z0: q.z - 0.45, x1: q.x + 0.45, z1: q.z + 0.45, h: 4, sight: false });
-  for (const e of L.extracts) if (!e.need) for (const dz of [-2.1, 2.1]) { const x = e.x < 0 ? -43.2 : 43.2; S.push({ x0: x - 0.15, z0: e.z + dz - 0.15, x1: x + 0.15, z1: e.z + dz + 0.15, h: 3.4, sight: false }); }
+  L.containers.forEach((c, i) => S.push({ x0: c.x - 0.45, z0: c.z - 0.45, x1: c.x + 0.45, z1: c.z + 0.45, h: 0.8, sight: false, own: 'c' + i }));
+  for (const b of L.barriers) S.push({ x0: b.x0, z0: b.z0, x1: b.x1, z1: b.z1, h: 1.6, sight: false, own: null });
+  L.bamboo.forEach((q, i) => S.push({ x0: q.x - 0.45, z0: q.z - 0.45, x1: q.x + 0.45, z1: q.z + 0.45, h: 4, sight: false, own: 'b' + i }));
+  for (const e of L.extracts) if (!e.need) for (const dz of [-2.1, 2.1]) { const x = e.x < 0 ? -43.2 : 43.2; S.push({ x0: x - 0.15, z0: e.z + dz - 0.15, x1: x + 0.15, z1: e.z + dz + 0.15, h: 3.4, sight: false, own: null }); }
   return S;
 }
 

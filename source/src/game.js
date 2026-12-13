@@ -5,6 +5,7 @@ import { RIGHT, FWD } from './iso.js';
 import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter } from './items.js';
 import { CONT, START, FORT_Z } from './map.js';
 import { genLayout, ZONE_K, zoneOf } from './layout.js';
+import { Props } from './objects.js';
 
 // ============================================================
 // 一局：营地 → 夜探（搜刮 / 战斗 / 撤离）→ 结算
@@ -19,10 +20,11 @@ const COL = { slash: [0.75, 0.9, 1.0], blood: [0.5, 0.02, 0.02], spark: [1.0, 0.
 
 // tokens：同时允许上前进攻的近战人数；volley：远程齐射的错开间隔（秒）；fetch：打多久后派人搬救兵（0 = 不派）
 // lead：弓手预判走位的提前量（负数 = 瞄身后）；potLead：火罐落点的提前量；reinfAt：时限剩多少秒时增援赶到；wave2：第二波增援的延迟（0 = 没有）
+// 第六批物件互动：flint 开局带几枚火折子；noise 响声传多远（打翻 / 砍倒 / 推箱）；lure 火光把多远内的敌人引过来；trapDmg 竹签伤害
 export const DIFF = [
-  { id: 'tan', n: '探', d: '敌人较弱、眼神不济，弓手总瞄你身后。适合初次踩点。', time: 540, hp: 0.8, dmg: 0.7, sight: 0.85, extra: 0, loot: 0.9, tokens: 1, volley: 0.9, fetch: 0, lead: -0.3, potLead: 0.3, reinfAt: 45, reinfN: 3, wave2: 0, corpse: false },
-  { id: 'chuang', n: '闯', d: '黑风寨的寻常戒备：两人上前、其余绕后，打久了会搬救兵。', time: 450, hp: 1.0, dmg: 1.0, sight: 1.0, extra: 0, loot: 1.0, tokens: 2, volley: 0.55, fetch: 6, lead: 0, potLead: 0.5, reinfAt: 60, reinfN: 4, wave2: 0, corpse: false },
-  { id: 'jie', n: '劫', d: '寨中加派了人手：见了尸首就拉警报，弓手预判走位，增援堵撤离点还有第二波。货更值钱，天亮得早。', time: 390, hp: 1.25, dmg: 1.3, sight: 1.1, extra: 5, loot: 1.35, tokens: 3, volley: 0.35, fetch: 3.5, lead: 0.6, potLead: 0.9, reinfAt: 60, reinfN: 5, wave2: 30, corpse: true }
+  { id: 'tan', n: '探', d: '敌人较弱、眼神不济，弓手总瞄你身后。适合初次踩点。', time: 540, hp: 0.8, dmg: 0.7, sight: 0.85, extra: 0, loot: 0.9, tokens: 1, volley: 0.9, fetch: 0, lead: -0.3, potLead: 0.3, reinfAt: 45, reinfN: 3, wave2: 0, corpse: false, flint: 3, noise: 0.8, lure: 1.25, trapDmg: 34 },
+  { id: 'chuang', n: '闯', d: '黑风寨的寻常戒备：两人上前、其余绕后，打久了会搬救兵。', time: 450, hp: 1.0, dmg: 1.0, sight: 1.0, extra: 0, loot: 1.0, tokens: 2, volley: 0.55, fetch: 6, lead: 0, potLead: 0.5, reinfAt: 60, reinfN: 4, wave2: 0, corpse: false, flint: 2, noise: 1.0, lure: 1.0, trapDmg: 28 },
+  { id: 'jie', n: '劫', d: '寨中加派了人手：见了尸首就拉警报，弓手预判走位，增援堵撤离点还有第二波。货更值钱，天亮得早。', time: 390, hp: 1.25, dmg: 1.3, sight: 1.1, extra: 5, loot: 1.35, tokens: 3, volley: 0.35, fetch: 3.5, lead: 0.6, potLead: 0.9, reinfAt: 60, reinfN: 5, wave2: 30, corpse: true, flint: 1, noise: 1.3, lure: 0.75, trapDmg: 22 }
 ];
 const EN = {
   bandit: { sight: 10, speed: 4.5, walk: 1.5, dmg: 14, hp: 46, name: '刀客' },
@@ -59,6 +61,7 @@ export class Game {
     this.campMsg = ''; this.barkT = 0; this.spawn = { x: -32, z: 33 }; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
     this.raidNo = 0; this.tacT = 0; this.fetches = 0; this.patrol = null; this.fire = null; this.wave2T = 0; this.layout = null;
     this._mkPools(); this._makeHero(); this._mkCones();
+    this.props = new Props(this);          // 第六批：场景物件互动（树 / 竹 / 容器）
     this._parkHero();
   }
 
@@ -114,6 +117,7 @@ export class Game {
       inv: 0, kx: 0, kz: 0, moveK: 0, stepT: 0, fl: 0, haste: 0, search: null, calm: 9, overT: 0, trailOn: false,
       // 内劲 / 蓄力 / 极限闪避 / 绝技
       qi: 0, readyT: 0, chargeT: 0, chargeFull: false, holdT: 0, prevAtk: false, invFrom: '', perfDone: false, ultHit: false, atkDmg: 1, chargeK: 0, gx: 0, gz: 0,
+      flint: 2,   // 第六批：火折子（点火用）
       pt: new THREE.Vector3(), pb: new THREE.Vector3()
     };
     this.heroLight = this.gfx.lights.add(0, 3.4, 0, 0x9fc4ff, 2.4, 9, 0);   // 抬高并偏向镜头一侧：贴在胸口会把斗笠照成一团白
@@ -157,6 +161,7 @@ export class Game {
     this.ex = null; this.exT = 0; this.near = null;
     this.patrol = null; this.fire = null; this.fetches = 0; this.wave2T = 0; this.tacT = 0;
     this.world.fire.on = false; this.world.lantern.on = false; this.world.fireLight.intensity = 0; this.world.lanternLight.intensity = 0;
+    if (this.props) this.props.clear();
   }
 
   // ---------------- 营地 ----------------
@@ -212,6 +217,7 @@ export class Game {
     this.containers = w.containers.map((c) => ({ kind: c.kind, x: c.x, z: c.z, lock: c.lock, mesh: c.mesh, loot: c.lock ? [] : rollLoot(c.kind, this.diff.loot, ZONE_K[zoneOf(c.z)]), left: [], done: false, counted: false, isCorpse: false }));
     for (const s of w.spawns) this._spawn(s.kind, s.x, s.z, s.route, s.yaw);
     for (let i = 0; i < this.diff.extra; i++) { const s = w.extra[i]; if (s) this._spawn(s.kind, s.x, s.z, s.route, s.yaw); }
+    this.props.reset();   // 第六批：容器 / 树 / 竹丛都摆好之后，物件系统按这一局的布局接管
     // 随机事件：巡夜队（两人一队，前一个提灯，沿环形路线走）
     if (L.patrol) {
       const rt = L.patrol.route; this.patrol = [];
@@ -226,6 +232,7 @@ export class Game {
     h.x = sp.x; h.z = sp.z; h.y = 0; h.yaw = Math.PI; h.hp = h.maxHp = st.maxHp; h.state = 'idle'; h.stateT = 0; h.combo = 0; h.buf = 0;
     h.dashCd = 0; h.inv = 0; h.kx = h.kz = 0; h.search = null; h.haste = 0; h.fl = 0; h.calm = 9; h.overT = 0;
     h.qi = 0; h.readyT = 0; h.chargeT = 0; h.chargeFull = false; h.holdT = 0; h.prevAtk = false; h.invFrom = ''; h.perfDone = false; h.ultHit = false; h.atkDmg = 1; h.chargeK = 0;
+    h.flint = this.diff.flint;   // 第六批：火折子按难度给（探 3 / 闯 2 / 劫 1）
     h.gx = sp.x; h.gz = sp.z;
     this.input.atkPressed = false; this.input.ult = false;
     h.P.clearOver(0); h.P.play('Sword_Idle', { fade: 0, restart: true }); h.trail.cut();
@@ -314,6 +321,7 @@ export class Game {
     this.world.lantern.on = !!(lan && !lan.dead); if (lan) { this.world.lantern.x = lan.x + Math.sin(lan.yaw) * 0.45; this.world.lantern.z = lan.z + Math.cos(lan.yaw) * 0.45; }
     this._separate();
     this._shots(dt); this._pots(dt);
+    this.props.update(dt);   // 第六批：倒树动画 / 竹签阵 / 火
     this._extract(dt);
     this.near = this.state === 'raid' ? this._nearContainer() : null;
     this._cones();
@@ -363,6 +371,7 @@ export class Game {
       if (I.search) { I.search = false; this._trySearch(); }
       if (I.heal) { I.heal = false; this.quickHeal(); }
       if (I.ult) { I.ult = false; this.heroUlt(wx, wz, has); }
+      if (I.use) { I.use = false; if (h.state === 'idle') this.props.use(); }   // 第六批：「用」推箱 / 点火
       // 斩：按下那一下照常出刀；按住满 0.3 秒转蓄力；松开打出重击
       const held = !!I.atk, press = I.atkPressed || (held && !h.prevAtk);
       I.atkPressed = false; h.prevAtk = held;
@@ -370,7 +379,7 @@ export class Game {
       h.holdT = held ? h.holdT + dt : 0;
       if (held && h.holdT >= CHARGE_HOLD && (h.state === 'idle' || (h.state === 'atk' && h.stateT >= h.atk.cancel / h.atkK))) this._startCharge();
       if (h.state === 'charge' && !held) this._releaseCharge(wx, wz, has);
-    } else { I.dash = I.search = I.heal = I.atkPressed = I.ult = false; h.prevAtk = false; h.holdT = 0; }
+    } else { I.dash = I.search = I.heal = I.atkPressed = I.ult = I.use = false; h.prevAtk = false; h.holdT = 0; }
     switch (h.state) {
       case 'idle': {
         if (!has) { h.moveK = lerp(h.moveK, 0, 1 - Math.exp(-12 * dt)); h.P.play('Sword_Idle', { fade: 0.16 }); break; }
@@ -529,6 +538,7 @@ export class Game {
       if (this._damage(e, Math.max(1, Math.round(this.stats.dmg * ULT_DMG)), nx, nz, true, true, 1, true)) n++;
     }
     this.audio.sfx('ultCut'); this.slow = Math.max(this.slow, ULT_SLOW);
+    this.props.blast(h.x, h.z, ULT_R);   // 第六批：绝技范围内的树 / 竹丛 / 箱子一并处理
     this.fx.shock(h.x, h.z, 1.0, ULT_R + 0.6, 0.3, [0.8, 0.95, 1.0]);
     for (let i = 0; i < 6; i++) { const a = h.yaw + i * Math.PI / 3; this.fx.slash(h.x + Math.sin(a) * 1.2, 1.15, h.z + Math.cos(a) * 1.2, a, ULT_R * 0.8, i % 2 ? -1 : 1, i % 2 ? 0.3 : -0.3, [0.7, 0.9, 1.0], 0.28); }
     if (n) { this.stop = Math.max(this.stop, 0.12); this.cam.shake = Math.max(this.cam.shake, 0.6); }
@@ -611,6 +621,8 @@ export class Game {
       if (s.dead || s.mine || Math.hypot(s.x - h.x, s.z - h.z) > reach + 0.6) continue;
       if (Math.abs(angDiff(h.yaw, Math.atan2(s.x - h.x, s.z - h.z))) < 1.25) this._deflect(s);
     }
+    // 第六批：这一刀扫到的树 / 竹丛 / 箱子（重击才能打翻箱子）
+    this.props.hit(h.x, h.z, h.yaw, reach, half, heavy);
   }
 
   // ---------------- 打击感 ----------------
@@ -1193,7 +1205,7 @@ export class Game {
       s.life -= dt; s.x += s.vx * dt; s.z += s.vz * dt;
       s.mesh.position.set(s.x, 1.3, s.z); s.mesh.rotation.y = s.yaw;
       let gone = s.life <= 0 || !this.world.nav.walk(s.x, s.z);
-      if (gone) this.fx.burst(s.x, 1.3, s.z, 5, COL.spark, 4, 0.22, 0.12);
+      if (gone) { this.fx.burst(s.x, 1.3, s.z, 5, COL.spark, 4, 0.22, 0.12); if (!s.mine && this.props.coverAt(s.x, s.z, 0.7)) { this.props.stats.arrowBlocked++; this.props._ev('arrowblock', s.x, s.z); } }
       else if (!s.mine) {
         const h = this.hero;
         if (h.state !== 'dead' && Math.hypot(s.x - h.x, s.z - h.z) < 0.75) {
@@ -1260,8 +1272,13 @@ export class Game {
     if (this.stats.greedy > 0 && !c.greedy) { c.greedy = true; if (Math.random() < this.stats.greedy) { const x = rollLoot(c.kind, 1, ZONE_K[zoneOf(c.z)])[0]; c.loot.push(x); this.ui.float('贪心 · 多摸一件', c.x, 2.7, c.z, 'loot r' + ITEMS[x].r); } }
     const got = [], full = [];
     for (const id of c.loot.concat(c.left)) { if (this.bag.add(id)) { got.push(id); this.stat.value += ITEMS[id].v; this.got.push(id); } else full.push(id); }
+    // 第六批：木箱 / 兵器架 / 宝箱里可能摸到一枚火折子（每处只判一次）
+    if (!c.isCorpse && !c.flintRolled && (c.kind === 'crate' || c.kind === 'rack' || c.kind === 'chest')) {
+      c.flintRolled = true;
+      if (Math.random() < 0.3) { this.hero.flint++; this.props.stats.flintFound++; this.ui.float('+ 火折子', c.x, 2.9, c.z, 'loot r1'); }
+    }
     c.loot = []; c.left = full; c.done = !full.length;
-    if (!c.isCorpse && c.done) this.world.openContainer(c);   // 还有货没拿走时不能换成「已搜空」的样子
+    if (!c.isCorpse && c.done && !c.smashed) this.world.openContainer(c);   // 还有货没拿走时不能换成「已搜空」的样子；砸烂 / 烧掉的箱子保持碎木样子
     got.forEach((id, i) => this.ui.float('+ ' + ITEMS[id].n, c.x, 1.5 + i * 0.42, c.z, 'loot r' + ITEMS[id].r));
     if (full.length) { this.ui.banner('行囊已满'); this.ui.float('还剩 ' + full.length + ' 件', c.x, 2.0 + got.length * 0.42, c.z, 'loot r0'); this.audio.sfx('block'); } else this.audio.sfx('pickup');
     if (got.length && !c.counted) { c.counted = true; this.stat.looted++; }   // 一处只记一次：行囊满了反复翻不会把「搜刮处数」刷上去

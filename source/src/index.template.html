@@ -95,6 +95,10 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 @media (max-height:380px){#bBag{right:120px;bottom:170px}}
 #bUlt{right:204px;bottom:0;width:64px;height:64px;font-size:22px!important;opacity:.4}
 #bUlt.ready{opacity:1;border-color:#bfe6ff;box-shadow:0 0 18px rgba(120,190,255,.95);animation:pulse .9s infinite}
+/* 第六批「用」：推箱 / 点火。落在「绝」上方、「搜」右侧的空档里（与相邻键按圆算都留 12px 以上） */
+#bUse{right:190px;bottom:84px;width:58px;height:58px;font-size:21px!important;opacity:.4}
+#bUse i{position:absolute;right:3px;bottom:1px;font-size:12px;font-style:normal;color:var(--gold)}
+#bUse.on{opacity:1;border-color:#ff9a4a;box-shadow:0 0 16px rgba(255,150,60,.9)}
 
 /* ---------- 标题 ---------- */
 #title{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:auto;background:radial-gradient(ellipse at 50% 45%,rgba(5,7,13,.1) 20%,rgba(5,7,13,.82) 100%);cursor:pointer}
@@ -270,6 +274,7 @@ em.hot,em.slow{font-style:normal;font-size:11px;margin-left:6px;letter-spacing:1
     <button id="bSearch">搜</button>
     <button id="bDash">闪</button>
     <button id="bUlt">绝</button>
+    <button id="bUse">用<i id="useN">0</i></button>
     <button id="bAtk">斩</button>
   </div>
   <div id="bagPanel" class="hide"></div>

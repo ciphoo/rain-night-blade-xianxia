@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Builder, rng, sway, Decals, Flag, seeThrough, SEE } from './props.js';
 import { Nav } from './nav.js';
-import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf, OUTER, OUTER_BAMBOO } from './layout.js';
+import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf, OUTER, OUTER_BAMBOO, TREES } from './layout.js';
 
 // ============================================================
 // 地图：南竹林 → 中荒村 → 北黑风寨。X 东、Z 南；寨墙在 z = -12
@@ -38,6 +38,18 @@ function contGeo(kind, open) {
     if (open) b.box(0.9 * s, 0.02, 0.52 * s, 0, 0.49 * s, 0, 0x0a0806).box(1.04 * s, 0.2 * s, 0.66 * s, 0, 0.86 * s, -0.44 * s, lid, 0, -1.15, 0);
     else b.box(1.04 * s, 0.2 * s, 0.66 * s, 0, 0.58 * s, 0, lid).box(0.08 * s, 0.22 * s, 0.68 * s, -0.32 * s, 0.58 * s, 0, band).box(0.08 * s, 0.22 * s, 0.68 * s, 0.32 * s, 0.58 * s, 0, band);
     b.box(0.13 * s, 0.15 * s, 0.05, 0, 0.42 * s, 0.33 * s, 0xe0b84a);
+  }
+  return b.build(new THREE.MeshBasicMaterial()).geometry;
+}
+
+/* 第六批：被打翻的容器 —— 一地碎木片 / 破陶片（原点在地上中心，不挡路） */
+function contBrokenGeo(kind) {
+  const b = new Builder(), R = rng(kind.length * 97 + kind.charCodeAt(0)), W = 0x5a4028, D = 0x2a1e14;
+  const tint = kind === 'jar' ? 0x5a3a2c : kind === 'sack' ? 0x8f7f5c : kind === 'basket' ? 0x8a6a3c : W;
+  for (let i = 0; i < 7; i++) {
+    const a = R() * 6.283, rr = 0.15 + R() * 0.75, x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+    if (kind === 'jar' || kind === 'basket') b.cyl(0.1 + R() * 0.12, 0.14 + R() * 0.1, 0.05, 6, x, 0.04, z, tint, R() * 6.283, (R() - 0.5) * 0.5, (R() - 0.5) * 0.5);
+    else b.box(0.16 + R() * 0.5, 0.06, 0.12 + R() * 0.1, x, 0.05 + R() * 0.05, z, i % 3 ? tint : D, R() * 6.283, (R() - 0.5) * 0.35, (R() - 0.5) * 0.35);
   }
   return b.build(new THREE.MeshBasicMaterial()).geometry;
 }
@@ -97,8 +109,8 @@ export class World {
   }
   applyLayout(L) {
     this.layout = L;
-    // 碰撞体与寻路网格
-    this.solids = solidsOf(L); this.sight = STATIC.sight; this.nav.rebuild(this.solids);
+    // 碰撞体与寻路网格（第六批：sight 必须是拷贝 —— 物件系统会往里加 / 撤「挡视线」的倒木和掩体）
+    this.solids = solidsOf(L); this.sight = STATIC.sight.slice(); this.nav.rebuild(this.solids);
     // 容器：29 个模型固定存在，换位置 / 种类
     this.containers = L.containers.map((c, i) => {
       const m = this.contPool[i]; m.geometry = this.contGeo[c.kind]; m.material = this.matCont; m.position.set(c.x, 0, c.z); m.visible = true; m.userData.kind = c.kind;
@@ -127,6 +139,16 @@ export class World {
       B.setMatrixAt(i, M); B.setColorAt(i, C.set(q.tint, q.tint * 0.97, q.tint * 0.93));
     }
     B.instanceMatrix.needsUpdate = true; if (B.instanceColor) B.instanceColor.needsUpdate = true;
+    // 第六批：树 / 树桩 / 竹签 / 外圈野竹每局复原（物件系统开局时再按布局接管）
+    for (let i = 0; i < TREES.length; i++) {
+      const t = TREES[i];
+      M.makeRotationY(t.rot); M.scale(C.set(t.r / 0.45, t.h / 5, t.r / 0.45)); M.setPosition(t.x, 0, t.z);
+      this.treeMesh.setMatrixAt(i, M); this.stumpMesh.setMatrixAt(i, this._zero);
+    }
+    this.treeMesh.instanceMatrix.needsUpdate = true; this.stumpMesh.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < this.stakeMesh.count; i++) this.stakeMesh.setMatrixAt(i, this._zero);
+    this.stakeMesh.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < OUTER_BAMBOO.length; i++) this.setBam('outer', i, true);
     // 敌人
     this.spawns = L.spawns; this.extra = L.extra;
     // 事件
@@ -226,7 +248,7 @@ export class World {
     cloth.box(3.5, 0.07, 1.9, 2.5, 2.25, 2.9, 0x6e2f28);
     plain.box(2.0, 0.45, 1.2, -3.4, 0.75, 6.1, 0x4e3826).cyl(0.42, 0.42, 0.1, 10, -3.4, 0.42, 5.45, 0x2a1e14, 0, Math.PI / 2, 0).cyl(0.42, 0.42, 0.1, 10, -3.4, 0.42, 6.75, 0x2a1e14, 0, Math.PI / 2, 0);
     plain.box(1.3, 0.08, 0.08, -1.9, 0.72, 5.8, 0x3a2a1c).box(1.3, 0.08, 0.08, -1.9, 0.72, 6.4, 0x3a2a1c).box(1.6, 0.5, 0.9, -3.4, 1.2, 6.1, 0x6b4f33);
-    wood.cyl(0.16, 0.34, 4.6, 6, 19.1, 2.3, -1.1, 0x241c16).cyl(0.05, 0.12, 2.4, 5, 19.7, 4.4, -1.1, 0x241c16, 0, 0, -0.9).cyl(0.05, 0.11, 2.0, 5, 18.6, 4.0, -0.8, 0x241c16, 0.6, 0, 0.8).cyl(0.04, 0.09, 1.6, 5, 19.2, 5.2, -1.5, 0x241c16, 2.2, 0, 0.5);
+    /* 荒村那棵枯树（19.1,-1.1）也改走实例化网格：见下面 treeMesh */
     torch(-7.4, -2.2); torch(6.9, -1.2); torch(-12.9, -3.9, 2.3);
     for (const [x, z] of [[-7.2, 4.6], [-6.4, 4.9], [6.6, 5.6], [16.9, -3.2], [-8.4, -5.6], [8.6, -2.4]]) plain.cyl(0.34, 0.3, 0.8, 9, x, 0.4, z, jit(0x4a3424, 0.15)).cyl(0.35, 0.35, 0.05, 9, x, 0.55, z, 0x15100c);
     // ---- 竹林 ----
@@ -264,10 +286,7 @@ export class World {
         wood.box(w * 1.05, 0.08, 0.08, x, p.h * 0.62, z, 0x2a1e14);
       }
       else if (p.t === 'rock') stone.rock(p.r, x, p.r * 0.35, z, 0x3c424a, 0.7, propSeed++);
-      else if (p.t === 'tree') {   // 枯树
-        wood.cyl(0.14, 0.3, p.h, 6, x, p.h / 2, z, 0x241c16).cyl(0.05, 0.1, p.h * 0.5, 5, x + 0.4, p.h * 0.8, z + 0.2, 0x241c16, 0, 0, -0.9)
-          .cyl(0.04, 0.08, p.h * 0.4, 5, x - 0.3, p.h * 0.72, z - 0.3, 0x241c16, 0.6, 0, 0.8);
-      }
+      else if (p.t === 'tree') { /* 第六批：枯树改走实例化网格（treeMesh），倒得下去 */ }
       else if (p.t === 'tomb') {   // 坟冢：土堆 + 块碑
         plain.cyl(p.r, p.r * 1.15, p.h, 8, x, p.h / 2, z, jit(0x3a3228, 0.12));
         stone.box(p.r * 0.5, p.h * 1.5, 0.16, x, p.h * 0.9, z, 0x54585e, 0, 0.2, 0.06);
@@ -321,8 +340,28 @@ export class World {
     // 外圈的野竹（layout.js 固定生成，和静态碰撞体一一对应）
     for (const b of OUTER_BAMBOO) border.push({ x: b.x, z: b.z, rot: b.rot, s: b.s, tint: b.tint });
     const tall = border.filter((q) => !q.low), low = border.filter((q) => q.low);
-    place(inst(clumpGeo(3, 6, 9, 72), tall.length), tall);
+    this.bamTall = inst(clumpGeo(3, 6, 9, 72), tall.length); place(this.bamTall, tall);
     place(inst(clumpGeo(2, 2.2, 3.2, 73), low.length), low);
+    // 第六批：外圈野竹在 bamTall 里的实例下标（物件系统砍竹 / 烧竹时改这一格的矩阵）
+    this.outerBamIdx = OUTER_BAMBOO.map((b) => tall.indexOf(b));
+
+    // ---- 第六批：可互动的三张实例化网格（树 / 树桩 / 竹签）----
+    // 全部在构造时建好、容量固定：每局只是改矩阵，场景对象数不随局数变
+    const mTree = seeThrough(M());
+    const tb = new Builder();   // 单位树：树干高 5、粗细按 0.45 的半径；实例里按各自的 h / r 缩放
+    tb.cyl(0.14, 0.3, 5, 6, 0, 2.5, 0, 0x241c16).cyl(0.05, 0.1, 2.5, 5, 0.4, 4.0, 0.2, 0x241c16, 0, 0, -0.9).cyl(0.04, 0.08, 2.0, 5, -0.3, 3.6, -0.3, 0x241c16, 0.6, 0, 0.8);
+    this.treeMesh = new THREE.InstancedMesh(tb.geometry(), mTree, TREES.length); this.treeMesh.castShadow = true; this.treeMesh.receiveShadow = true; this.treeMesh.frustumCulled = false;
+    const sb = new Builder();   // 树桩
+    sb.cyl(0.26, 0.32, 0.55, 6, 0, 0.275, 0, 0x2a2018).cyl(0.2, 0.26, 0.12, 6, 0.03, 0.6, -0.02, 0x3a2e22);
+    this.stumpMesh = new THREE.InstancedMesh(sb.geometry(), mTree, TREES.length); this.stumpMesh.castShadow = true; this.stumpMesh.receiveShadow = true; this.stumpMesh.frustumCulled = false;
+    const kb = new Builder();   // 竹签阵：削尖的竹竿，斜插在地上
+    const kr = rng(4242);
+    for (let i = 0; i < 9; i++) { const a = kr() * 6.283, rr = 0.15 + kr() * 0.75, bx = Math.cos(a) * rr, bz = Math.sin(a) * rr; kb.cyl(0.035, 0.05, 0.7, 5, bx, 0.3, bz, jit(0x8aa860, 0.12), 0, (kr() - 0.5) * 0.7, (kr() - 0.5) * 0.7).cone(0.05, 0.22, 5, bx, 0.74, bz, 0xd8d0a8, 0, 0, 0); }
+    this.stakeMesh = new THREE.InstancedMesh(kb.geometry(), M(), N_BAMBOO + OUTER_BAMBOO.length); this.stakeMesh.castShadow = true; this.stakeMesh.receiveShadow = true; this.stakeMesh.frustumCulled = false;
+    this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < TREES.length; i++) { this.stumpMesh.setMatrixAt(i, this._zero); }
+    for (let i = 0; i < N_BAMBOO + OUTER_BAMBOO.length; i++) this.stakeMesh.setMatrixAt(i, this._zero);
+    for (const m of [this.treeMesh, this.stumpMesh, this.stakeMesh]) this.gfx.scene.add(m);
 
     // ---- 合并成几张网格 ----
     const mWood = seeThrough(M()), mStone = seeThrough(M()), mRoof = seeThrough(M()), mCloth = seeThrough(M());
@@ -334,8 +373,8 @@ export class World {
   _mkContainers() {
     this.matCont = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
     this.matLooted = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, color: 0x6a6a6a });
-    this.contGeo = {}; this.contOpen = {};
-    for (const k of ['basket', 'sack', 'crate', 'rack', 'jar', 'chest', 'vault']) { this.contGeo[k] = contGeo(k, false); if (k === 'crate' || k === 'chest' || k === 'vault') this.contOpen[k] = contGeo(k, true); }
+    this.contGeo = {}; this.contOpen = {}; this.contBroken = {};
+    for (const k of ['basket', 'sack', 'crate', 'rack', 'jar', 'chest', 'vault']) { this.contGeo[k] = contGeo(k, false); if (k === 'crate' || k === 'chest' || k === 'vault') this.contOpen[k] = contGeo(k, true); this.contBroken[k] = contBrokenGeo(k); }
     // 固定 29 个模型：每局只是换位置 / 种类 / 可见性（场景对象数恒定）
     this.contPool = [];
     for (let i = 0; i < N_CONT; i++) {
@@ -346,6 +385,19 @@ export class World {
   // 新一局：容器复原
   resetContainers() { for (const m of this.contPool) { const k = m.userData.kind; if (k) { m.geometry = this.contGeo[k]; m.material = this.matCont; } } }
   openContainer(c) { if (this.contOpen[c.kind]) c.mesh.geometry = this.contOpen[c.kind]; c.mesh.material = this.matLooted; }
+  /* 第六批：打翻的容器换成一地碎木片（模型还是那一个，只换几何） */
+  smashContainer(c) { c.mesh.geometry = this.contBroken[c.kind] || this.contBroken.crate; c.mesh.material = this.matLooted; }
+  /* 第六批：把一丛竹子摆回原样 / 藏起来。kind: 'core'（竹林里的第 i 丛）/ 'outer'（外圈第 i 丛） */
+  setBam(kind, i, on) {
+    const q = kind === 'core' ? this.layout.bamboo[i] : OUTER_BAMBOO[i];
+    const mesh = kind === 'core' ? this.bamGrove : this.bamTall, idx = kind === 'core' ? i : this.outerBamIdx[i], M = this._m4, C = this._c3;
+    if (!q || !mesh || idx < 0) return;
+    if (on) { M.makeRotationY(q.rot); M.scale(C.set(q.s, q.s, q.s)); M.setPosition(q.x, 0, q.z); } else M.copy(this._zero);
+    mesh.setMatrixAt(idx, M); mesh.instanceMatrix.needsUpdate = true;
+  }
+  setTree(i, m) { this.treeMesh.setMatrixAt(i, m); this.treeMesh.instanceMatrix.needsUpdate = true; }
+  setStump(i, m) { this.stumpMesh.setMatrixAt(i, m); this.stumpMesh.instanceMatrix.needsUpdate = true; }
+  setStake(i, m) { this.stakeMesh.setMatrixAt(i, m); this.stakeMesh.instanceMatrix.needsUpdate = true; }
   // 今夜只开东篱 / 西径里的一个；寨后密道要寨主令，不在「只开一个」的规则里
   setOpenExtract(id) { for (const x of this.extracts) x.open = x.id === id || !!x.need; this.openId = id; }
 
@@ -434,6 +486,8 @@ export class World {
       g.glows.add(c.x, 1.0, c.z, 0.46, 0.46, 1.0, 0.84, 0.48, 0.2 + 0.22 * k);
       D.add(c.x, c.z, 1.25, 1.0, 0.8, 0.42, 0.2 + 0.12 * k);
     }
+    // 第六批：物件系统的火光 / 竹签阵（贴地光斑要在 D.begin() 与 D.end() 之间加）
+    if (this.props) this.props.draw(D, g, t);
     // 薄雾：围着主角的一圈雾团，随风慢慢漂
     for (let i = 0; i < 12; i++) {
       const bx = (i * 37.7 + 11) % 60, bz = (i * 53.3 + 7) % 60;
