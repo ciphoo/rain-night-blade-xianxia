@@ -304,7 +304,10 @@ export class LightPool {
       const s = this.src[i];
       if (s.max > 0) { s.life -= dt; if (s.life <= 0) { this.src.splice(i, 1); continue; } s.k = s.life / s.max; }
     }
-    this.src.sort((a, b) => ((a.x - focus.x) ** 2 + (a.z - focus.z) ** 2 - a.life * 400) - ((b.x - focus.x) ** 2 + (b.z - focus.z) ** 2 - b.life * 400));
+    /* 第七批：亮度为 0 的源排到最后。第六批起就有一堆「预留灯」（火光源 4 个、起火点、巡夜灯笼、烽火台），
+       它们不用时强度是 0，却照样按距离占着 5 盏真实点光 —— 主角身边明明有火，却一盏真灯都轮不到。 */
+    const key = (s) => (s.intensity * s.k > 0.01 ? 0 : 1e7) + (s.x - focus.x) ** 2 + (s.z - focus.z) ** 2 - s.life * 400;
+    this.src.sort((a, b) => key(a) - key(b));
     for (let i = 0; i < this.lights.length; i++) {
       const l = this.lights[i], s = this.src[i];
       if (!s) { l.intensity = 0; continue; }

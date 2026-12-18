@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Builder, rng, sway, Decals, Flag, seeThrough, SEE } from './props.js';
 import { Nav } from './nav.js';
-import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf, OUTER, OUTER_BAMBOO, TREES } from './layout.js';
+import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf, OUTER, OUTER_BAMBOO, TREES, GATE_X, GATE_LIGHT_X, EXTRACT_X, BEACONS } from './layout.js';
 
 // ============================================================
 // 地图：南竹林 → 中荒村 → 北黑风寨。X 东、Z 南；寨墙在 z = -12
@@ -61,21 +61,26 @@ export class World {
     this.uTime = { value: 0 }; this.secretOpen = false; this.rocks = STATIC.rocks;
     this.fire = { on: false, x: 0, z: 0 }; this.lantern = { on: false, x: 0, z: 0 };   // 随机事件：起火点 / 巡夜队的灯笼（世界层只管显示）
     this._m4 = new THREE.Matrix4(); this._c3 = new THREE.Vector3();
-    this.decals = new Decals(72); gfx.scene.add(this.decals.mesh);
+    this._flatA = null; this._flatN = -1; this._flatStamp = -1; this._stamp = 0;   // 第七批：pushOut 用的扁平碰撞体表（每帧重建）
+    this.decals = new Decals(128); gfx.scene.add(this.decals.mesh);
     this._build(); this._mkContainers(); this._mkGates(); this._mkBarriers();
     this.nav = new Nav(HALF, [], NAV_RAD);
-    // 光源：固定的 14 盏 + 两个撤离点的灯（跟着门走）+ 起火点与巡夜灯笼各预留一盏（不用时亮度 0，场景对象数恒定）
+    // 光源：固定的 29 盏 + 两个撤离点的灯（跟着门走）+ 起火点与巡夜灯笼各预留一盏（不用时亮度 0，场景对象数恒定）
     const mkLight = (x, y, z, color, intensity, flame) => {
       const L = { x, y, z, color: color || 0xffa24a, intensity: intensity === undefined ? 16 : intensity, dist: 13, flame: flame !== false, r: 0, g: 0, b: 0, src: null };
       const c = new THREE.Color(L.color); L.r = c.r; L.g = c.g; L.b = c.b;
       L.src = gfx.lights.add(L.x, L.y, L.z, L.color, L.intensity, L.dist, 0); this.lights.push(L); return L;
     };
     for (const L of LIGHTS) mkLight(L.x, L.y, L.z, L.color, L.intensity, L.flame);
-    this.gateLights = { east: mkLight(42.6, 2.4, -10, 0x9fffb0, 12, false), west: mkLight(-42.6, 2.4, -10, 0x9fffb0, 12, false) };
+    this.gateLights = { east: mkLight(GATE_LIGHT_X, 2.4, -10, 0x9fffb0, 12, false), west: mkLight(-GATE_LIGHT_X, 2.4, -10, 0x9fffb0, 12, false) };
     this.fireLight = mkLight(0, 1.4, 0, 0xff7a30, 0, true); this.lanternLight = mkLight(0, 1.7, 0, 0xffb060, 0, false);
+    // 第七批：两座烽火台各预留一盏灯（点着之前亮度 0；场景对象数恒定）
+    this.beaconLights = BEACONS.map((b) => { const L = mkLight(b.x, 2.2, b.z, 0xff7a30, 0, false); L.beacon = b.site; return L; });
+    this.beacons = BEACONS.map((b) => ({ x: b.x, z: b.z, h: b.h, site: b.site, n: b.n, on: false }));
     this.applyLayout(genLayout(20261208, 'east'));
     gfx.ground.u.uZone.value.x = FORT_Z;
-    gfx.scene.fog.density = 0.011;
+    // 雾密度由 main.js 按相机距离换算（镜头拉远后保持地面观感不变），这里只给一个初值
+    gfx.scene.fog.density = 0.011 * 23 / 29;
   }
 
   // ---------------- 按局应用布局 ----------------
@@ -88,7 +93,7 @@ export class World {
       wood.box(0.22, 0.24, 5.2, 0, 3.4, 0, 0x2e2218); wood.box(0.16, 0.18, 4.4, 0, 2.85, 0, 0x2e2218);
       glow.box(0.34, 0.46, 0.34, 0, 2.4, 0, 0x9fffb0);
       const g = new THREE.Group(); g.add(wood.build(this.matStatic), glow.build(new THREE.MeshBasicMaterial({ vertexColors: true }), false));
-      g.position.set(sx * 33.2, 0, 0); this.gfx.scene.add(g); this.gates[id] = g;
+      g.position.set(sx * GATE_X, 0, 0); this.gfx.scene.add(g); this.gates[id] = g;
     }
   }
   _mkBarriers() {
@@ -121,8 +126,8 @@ export class World {
     this.extracts = L.extracts.map((e) => ({ id: e.id, n: e.n, x: e.x, z: e.z, r: e.r, open: e.open, need: e.need, wait: false }));
     for (const e of this.extracts) {
       if (e.need) continue;
-      const sx = e.x < 0 ? -1 : 1; this.gates[e.id].position.set(sx * 43.2, 0, e.z);
-      const g = this.gateLights[e.id]; g.x = g.src.x = sx * 42.6; g.z = g.src.z = e.z;
+      const sx = e.x < 0 ? -1 : 1; this.gates[e.id].position.set(sx * GATE_X, 0, e.z);
+      const g = this.gateLights[e.id]; g.x = g.src.x = sx * GATE_LIGHT_X; g.z = g.src.z = e.z;
     }
     // 路障
     for (let i = 0; i < this.barPool.length; i++) {
@@ -148,6 +153,10 @@ export class World {
     this.treeMesh.instanceMatrix.needsUpdate = true; this.stumpMesh.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < this.stakeMesh.count; i++) this.stakeMesh.setMatrixAt(i, this._zero);
     this.stakeMesh.instanceMatrix.needsUpdate = true;
+    // 第七批：断竹茬 / 烽火台每局复原
+    for (let i = 0; i < this.spentMesh.count; i++) this.spentMesh.setMatrixAt(i, this._zero);
+    this.spentMesh.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < this.beacons.length; i++) this.setBeacon(i, false);
     for (let i = 0; i < OUTER_BAMBOO.length; i++) this.setBam('outer', i, true);
     // 敌人
     this.spawns = L.spawns; this.extra = L.extra;
@@ -292,6 +301,20 @@ export class World {
         stone.box(p.r * 0.5, p.h * 1.5, 0.16, x, p.h * 0.9, z, 0x54585e, 0, 0.2, 0.06);
       }
       else if (p.t === 'tent') tent(x - w / 2, z - d / 2, x + w / 2, z + d / 2, 0x4a4234);
+      else if (p.t === 'boat') {   // 第七批：渡船 —— 船身 + 两头收尖 + 两块船板 + 一根篙
+        const h = p.h;
+        plain.box(w * 0.62, h * 0.55, d, x, h * 0.28, z, 0x4a3626);
+        plain.box(w * 0.22, h * 0.45, d * 0.82, x - w * 0.38, h * 0.36, z, 0x3e2c1e, 0, 0, 0.45);
+        plain.box(w * 0.22, h * 0.45, d * 0.82, x + w * 0.38, h * 0.36, z, 0x3e2c1e, 0, 0, -0.45);
+        wood.box(w * 0.1, 0.06, d * 0.9, x - w * 0.13, h * 0.52, z, 0x5a4028); wood.box(w * 0.1, 0.06, d * 0.9, x + w * 0.13, h * 0.52, z, 0x5a4028);
+        wood.cyl(0.04, 0.05, 2.4, 5, x + w * 0.3, 1.2, z + d * 0.3, 0x2a1e14, 0, 0.12, 0.1);
+      }
+      else if (p.t === 'beacon') {   // 第七批：烽火台 —— 石座 + 四根木柱 + 铁盆 + 柴堆（点着后的火由 World.update 画）
+        stone.cyl(0.75, 0.95, 1.0, 8, x, 0.5, z, 0x4a4e55).cyl(0.95, 0.75, 0.22, 8, x, 1.11, z, 0x3a3e44);
+        for (const [dx, dz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) wood.cyl(0.05, 0.07, 1.5, 5, x + dx, 1.95, z + dz, 0x3a2a1c);
+        wood.box(1.0, 0.08, 1.0, x, 2.7, z, 0x33261b);
+        plain.cyl(0.5, 0.62, 0.3, 8, x, 2.89, z, 0x1a120c); plain.cyl(0.1, 0.34, 0.5, 6, x, 3.2, z, 0x2a1e14);
+      }
       else {   // 篱笆
         const n = Math.max(2, Math.round(w / 1.4));
         for (let i = 0; i <= n; i++) { const px = x - w / 2 + (i * w) / n; wood.cyl(0.05, 0.06, p.h, 4, px, p.h / 2, z, 0x2a1e14); }
@@ -323,18 +346,21 @@ export class World {
     this.bamGrove = inst(clumpGeo(4, 3.4, 5.2, 71), N_BAMBOO);
     const border = [], keep = [{ x: START.x, z: START.z, r: 4.5 }];
     for (const s of SPAWNS) keep.push({ x: s.x, z: s.z, r: 4.5 });
-    for (const e of [[41, -10], [-41, -10]]) keep.push({ x: e[0], z: e[1], r: 5 });
+    for (const e of [[EXTRACT_X, -10], [-EXTRACT_X, -10]]) keep.push({ x: e[0], z: e[1], r: 5 });
     const ok = (x, z, gap) => {
       for (const k of keep) { const dx = x - k.x, dz = z - k.z; if (dx * dx + dz * dz < k.r * k.r) return false; }
       for (const q of border) { const dx = x - q.x, dz = z - q.z; if (dx * dx + dz * dz < gap * gap) return false; }
       return true;
     };
-    for (let i = 0; i < 1400 && border.length < 260; i++) {
-      const x = i % 2 ? 48.9 + R() * 9 : -56 + R() * 112, z = i % 2 ? -57 + R() * 110 : -57 + R() * 10;
+    /* 第七批：地图外沿那一圈装饰竹墙跟着 HALF 走（第六批是写死的 48.9 / 56 / 57 / 50 / 55）。
+       朝向不变：北、东两面（离镜头远）种高的，西、南两面（离镜头近）种矮的，免得挡视线。 */
+    const B0 = HALF + 0.9, B1 = HALF + 9, SP = B1 + 1;   // 外沿起点 / 外沿终点 / 铺开的半宽
+    for (let i = 0; i < 2600 && border.length < 350; i++) {
+      const x = i % 2 ? B0 + R() * (B1 - B0) : -SP + R() * SP * 2, z = i % 2 ? -SP + R() * (SP + HALF + 5) : -SP + R() * 10;
       if (ok(x, z, 2.3)) border.push({ x, z, rot: R() * 6.283, s: 1 + R() * 0.35, tint: 0.82 + R() * 0.3 });
     }
-    for (let i = 0; i < 700 && border.length < 340; i++) {
-      const x = i % 2 ? -48.9 - R() * 6 : -55 + R() * 110, z = i % 2 ? -50 + R() * 104 : 48.9 + R() * 6;
+    for (let i = 0; i < 1400 && border.length < 460; i++) {
+      const x = i % 2 ? -B0 - R() * 6 : -(HALF + 7) + R() * (HALF + 7) * 2, z = i % 2 ? -(HALF + 2) + R() * (HALF * 2 + 8) : B0 + R() * 6;
       if (ok(x, z, 3.4)) border.push({ x, z, low: true, rot: R() * 6.283, s: 1 + R() * 0.3, tint: 0.82 + R() * 0.3 });
     }
     // 外圈的野竹（layout.js 固定生成，和静态碰撞体一一对应）
@@ -358,10 +384,15 @@ export class World {
     const kr = rng(4242);
     for (let i = 0; i < 9; i++) { const a = kr() * 6.283, rr = 0.15 + kr() * 0.75, bx = Math.cos(a) * rr, bz = Math.sin(a) * rr; kb.cyl(0.035, 0.05, 0.7, 5, bx, 0.3, bz, jit(0x8aa860, 0.12), 0, (kr() - 0.5) * 0.7, (kr() - 0.5) * 0.7).cone(0.05, 0.22, 5, bx, 0.74, bz, 0xd8d0a8, 0, 0, 0); }
     this.stakeMesh = new THREE.InstancedMesh(kb.geometry(), M(), N_BAMBOO + OUTER_BAMBOO.length); this.stakeMesh.castShadow = true; this.stakeMesh.receiveShadow = true; this.stakeMesh.frustumCulled = false;
+    // 第七批：踩废的竹签阵留下的断竹茬（第六批踩满 3 次就什么都不剩 —— 玩家看不出这里发生过什么）
+    //   镜头拉远一档后太小的茬看不见，所以做得比真竹茬粗壮：9 根、0.25~0.55 米高
+    const sp = new Builder(), sr = rng(5151);
+    for (let i = 0; i < 9; i++) { const a = sr() * 6.283, rr = 0.2 + sr() * 0.75, bx = Math.cos(a) * rr, bz = Math.sin(a) * rr; sp.cyl(0.05, 0.07, 0.25 + sr() * 0.3, 5, bx, 0.14, bz, jit(0x7a8452, 0.15), 0, (sr() - 0.5) * 1.3, (sr() - 0.5) * 1.3); }
+    this.spentMesh = new THREE.InstancedMesh(sp.geometry(), M(), N_BAMBOO + OUTER_BAMBOO.length); this.spentMesh.castShadow = false; this.spentMesh.receiveShadow = true; this.spentMesh.frustumCulled = false;
     this._zero = new THREE.Matrix4().makeScale(0, 0, 0);
     for (let i = 0; i < TREES.length; i++) { this.stumpMesh.setMatrixAt(i, this._zero); }
-    for (let i = 0; i < N_BAMBOO + OUTER_BAMBOO.length; i++) this.stakeMesh.setMatrixAt(i, this._zero);
-    for (const m of [this.treeMesh, this.stumpMesh, this.stakeMesh]) this.gfx.scene.add(m);
+    for (let i = 0; i < N_BAMBOO + OUTER_BAMBOO.length; i++) { this.stakeMesh.setMatrixAt(i, this._zero); this.spentMesh.setMatrixAt(i, this._zero); }
+    for (const m of [this.treeMesh, this.stumpMesh, this.stakeMesh, this.spentMesh]) this.gfx.scene.add(m);
 
     // ---- 合并成几张网格 ----
     const mWood = seeThrough(M()), mStone = seeThrough(M()), mRoof = seeThrough(M()), mCloth = seeThrough(M());
@@ -398,25 +429,48 @@ export class World {
   setTree(i, m) { this.treeMesh.setMatrixAt(i, m); this.treeMesh.instanceMatrix.needsUpdate = true; }
   setStump(i, m) { this.stumpMesh.setMatrixAt(i, m); this.stumpMesh.instanceMatrix.needsUpdate = true; }
   setStake(i, m) { this.stakeMesh.setMatrixAt(i, m); this.stakeMesh.instanceMatrix.needsUpdate = true; }
+  setSpent(i, m) { this.spentMesh.setMatrixAt(i, m); this.spentMesh.instanceMatrix.needsUpdate = true; }
+  /* 第七批：竹丛整丛放倒（第三条用法）—— 动画里每帧改这一格的矩阵 */
+  setBamM(kind, i, m) {
+    const mesh = kind === 'core' ? this.bamGrove : this.bamTall, idx = kind === 'core' ? i : this.outerBamIdx[i];
+    if (!mesh || idx < 0) return;
+    mesh.setMatrixAt(idx, m); mesh.instanceMatrix.needsUpdate = true;
+  }
+  /* 第七批：烽火台点着 / 熄灭（灯是预留的，不用时亮度 0，场景对象数恒定） */
+  setBeacon(i, on) { const b = this.beacons[i], L = this.beaconLights[i]; if (!b || !L) return; b.on = !!on; L.intensity = on ? 30 : 0; }
   // 今夜只开东篱 / 西径里的一个；寨后密道要寨主令，不在「只开一个」的规则里
   setOpenExtract(id) { for (const x of this.extracts) x.open = x.id === id || !!x.need; this.openId = id; }
 
   // ---------------- 碰撞 / 视线 ----------------
+  /* 第七批：碰撞体铺成一张扁平的 Float64Array（每帧重建一次，752 个碰撞体约 3000 次写）。
+     原来 pushOut 是「每个敌人 × 2 遍 × 全部碰撞体」地读对象属性 —— 物件系统每局塞进来的倒木 / 推过的箱子 /
+     倒竹形状不一，V8 的属性访问会退化成多态，满载时这一项吃到 4.4 ms/帧；扁平数组是单态的。 */
+  _flat() {
+    const S = this.solids, n = S.length;
+    if (this._flatN === n && this._flatStamp === this._stamp) return this._flatA;
+    let A = this._flatA;
+    if (!A || A.length < n * 4) A = this._flatA = new Float64Array(Math.max(1024, n * 8));
+    for (let i = 0, j = 0; i < n; i++) { const s = S[i]; A[j++] = s.x0; A[j++] = s.z0; A[j++] = s.x1; A[j++] = s.z1; }
+    this._flatN = n; this._flatStamp = this._stamp;
+    return A;
+  }
   pushOut(o, r) {
     if (o.x < -WALK) o.x = -WALK; else if (o.x > WALK) o.x = WALK;
     if (o.z < -WALK) o.z = -WALK; else if (o.z > WALK) o.z = WALK;
-    const S = this.solids;
-    for (let it = 0; it < 2; it++) for (let i = 0; i < S.length; i++) {
-      const s = S[i];
-      const cx = o.x < s.x0 ? s.x0 : o.x > s.x1 ? s.x1 : o.x, cz = o.z < s.z0 ? s.z0 : o.z > s.z1 ? s.z1 : o.z;
-      const dx = o.x - cx, dz = o.z - cz, d2 = dx * dx + dz * dz;
-      if (d2 >= r * r) continue;
-      if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (r - d) / d; o.x += dx * k; o.z += dz * k; }
+    const S = this.solids, n = S.length, A = this._flat(), r2 = r * r;
+    let ox = o.x, oz = o.z;
+    for (let it = 0; it < 2; it++) for (let i = 0, j = 0; i < n; i++, j += 4) {
+      const x0 = A[j], z0 = A[j + 1], x1 = A[j + 2], z1 = A[j + 3];
+      const cx = ox < x0 ? x0 : ox > x1 ? x1 : ox, cz = oz < z0 ? z0 : oz > z1 ? z1 : oz;
+      const dx = ox - cx, dz = oz - cz, d2 = dx * dx + dz * dz;
+      if (d2 >= r2) continue;
+      if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (r - d) / d; ox += dx * k; oz += dz * k; }
       else {
-        const l = o.x - s.x0, rr = s.x1 - o.x, t = o.z - s.z0, b = s.z1 - o.z, m = Math.min(l, rr, t, b);
-        if (m === l) o.x = s.x0 - r; else if (m === rr) o.x = s.x1 + r; else if (m === t) o.z = s.z0 - r; else o.z = s.z1 + r;
+        const l = ox - x0, rr = x1 - ox, t = oz - z0, b = z1 - oz, m = Math.min(l, rr, t, b);
+        if (m === l) ox = x0 - r; else if (m === rr) ox = x1 + r; else if (m === t) oz = z0 - r; else oz = z1 + r;
       }
     }
+    o.x = ox; o.z = oz;
   }
   // 两点之间有没有被「挡视线」的墙挡住
   sightClear(x0, z0, x1, z1) {
@@ -448,6 +502,7 @@ export class World {
   // ---------------- 每帧 ----------------
   update(dt, t, focus, hero, containers) {
     this.uTime.value = t;
+    this._stamp++;   // 第七批：碰撞体表每帧重铺一次（pushOut 用）
     const g = this.gfx, D = this.decals;
     D.begin();
     SEE.uHeroV.value.set(hero.x, 1.1, hero.z).applyMatrix4(g.camera.matrixWorldInverse);
@@ -485,6 +540,14 @@ export class World {
       const k = 0.5 + 0.5 * Math.sin(t * 3.1 + c.x * 1.7 + c.z);
       g.glows.add(c.x, 1.0, c.z, 0.46, 0.46, 1.0, 0.84, 0.48, 0.2 + 0.22 * k);
       D.add(c.x, c.z, 1.25, 1.0, 0.8, 0.42, 0.2 + 0.12 * k);
+    }
+    // 第七批：点着的烽火台（火苗 + 光晕 + 贴地光斑；灯本身在 beaconLights 里）
+    for (const b of this.beacons) {
+      if (!b.on) continue;
+      const f = 0.82 + 0.12 * Math.sin(t * 12 + b.x) + 0.06 * Math.sin(t * 27.1 + b.z);
+      g.glows.add(b.x, 3.55, b.z, 1.6 * f, 2.7, 1.0, 0.55, 0.14, 0.85); g.glows.add(b.x, 4.3, b.z, 5.2, 5.8, 1.0, 0.45, 0.12, 0.34 * f);
+      g.glows.add(b.x + 0.1 * Math.sin(t * 9), 3.25, b.z, 0.8, 1.4, 1.0, 0.9, 0.6, 0.8);
+      D.add(b.x, b.z, 7.5, 1.0, 0.5, 0.16, 0.5 * f);
     }
     // 第六批：物件系统的火光 / 竹签阵（贴地光斑要在 D.begin() 与 D.end() 之间加）
     if (this.props) this.props.draw(D, g, t);

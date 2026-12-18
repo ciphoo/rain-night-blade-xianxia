@@ -21,7 +21,7 @@ const cam = new IsoCam(gfx.camera);
 // 等轴相机自己管视场角：Gfx 的 resize 之后改回 30°
 // 宽高比用「画布矩形」（Safari 工具栏展开时画布按布局视口铺满，见 vp.js）
 const rz = gfx.resize.bind(gfx);
-gfx.resize = () => { rz(); cam.resize(CANVAS.w / CANVAS.h); applyCamera(cam.cam); };
+gfx.resize = () => { rz(); cam.resize(CANVAS.w / CANVAS.h); applyCamera(cam.cam); if (gfx.scene.fog) gfx.scene.fog.density = 0.011 * cam.fogK; };
 gfx.resize();
 /* 画质：营帐页选的档位记在 localStorage，下次打开直接生效（没选过就是自动） */
 const QKEY = 'rainblade25d.q';
@@ -64,6 +64,8 @@ window.__err = ''; window.__errs = [];
 // 逻辑推进（不渲染）：真实帧、机器人测试、截图都走这一条路径
 function logic(rdt) {
   if (!(rdt >= 0)) rdt = 0;   // rAF 时间戳可能早于初始化结束，绝不能让时间倒流
+  // 第七批：雾密度跟着镜头距离走（镜头拉远 / 营地拉近，地面观感都不变）
+  if (gfx.scene.fog) gfx.scene.fog.density = 0.011 * cam.fogK / cam.zoom;
   gfx.glows.begin(); gfx.mist.begin(); fx.ink.begin();
   game.update(rdt);
   ui.frame(rdt);

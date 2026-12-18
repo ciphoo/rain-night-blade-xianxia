@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TREES, OUTER_BAMBOO, ARENA_RECT, WALK, N_BAMBOO } from './layout.js';
+import { TREES, OUTER_BAMBOO, ARENA_RECT, WALK, N_BAMBOO, BEACONS } from './layout.js';
 import { ITEMS, rollLoot } from './items.js';
 import { ZONE_K, zoneOf } from './layout.js';
 
@@ -10,6 +10,13 @@ import { ZONE_K, zoneOf } from './layout.js';
 //          也能点火（耗 1 枚火折子）：烧一阵，附近的敌人会过来看，火里的敌人持续掉血，烧完竹丛就没了。
 //   容器 —— 搜（原有）；重击打翻：货直接掉出来，但会摔碎珍品、响声惊动敌人；
 //          「用」推走当掩体（挡箭 + 挡视线）；推过的再按「用」可点火（货会被烧掉）。
+// 第七批：把第六批留下的三处补上 ——
+//   竹丛第三条用法 —— 重击不再等同于「两刀砍成竹签阵」，而是整丛放倒：砸中路径上的敌人（40% 最大气血 / 寨主 70），
+//          留下一条 3 米长、0.8 米宽的倒竹挡人挡箭（矮，不挡视线）。轻击仍是两刀成竹签阵。
+//   竹签阵踩废后留痕 —— 踩满 3 次 / 烧完不再凭空消失，原地留一茬断竹（spentMesh）。
+//   火光 8 槽 —— 原来只有 4 个光源槽，第 5 把火起就既没灯也没火苗；现在 8 个槽，且所有火都画火苗 / 光晕 / 光斑，
+//          真实点光由 LightPool 按离主角远近分配。
+//   烽火台 —— 四角支线地里两处可点的烽火台：耗 1 枚火折子，半径 30 米引敌 30 秒，并让全图容器在小地图显形。
 // 所有网格在构造时建好、容量固定；每局只是改矩阵和碰撞体，场景对象数不随局数变。
 // ============================================================
 const TREE_HP = 3, BAM_HP = 2;
@@ -17,31 +24,40 @@ const STAKE_R = 1.15, STAKE_CHARGES = 3, STAKE_CD = 4;
 const FIRE_R = 2.4, FIRE_TICK = 0.5, FIRE_DMG = 9, FIRE_DMG_HERO = 5, FIRE_GRACE = 0.6;
 const LOG_W = 0.7, LOG_MAX = 5.0;
 const PUSH_DIST = 2.2;
+// ---- 第七批 ----
+const N_FIRE_SRC = 8;                                    // 火光源槽（第六批 4）
+const BAM_LOG_LEN = 3.0, BAM_LOG_W = 0.8;                 // 倒竹碰撞体：长 3 米、宽 0.8 米（矮，不挡视线）
+const BAM_TOPPLE_K = 0.4, BAM_TOPPLE_BOSS = 70;           // 倒竹砸人：普通敌人 40% 最大气血 / 寨主 70
+const BEACON_R = 30, BEACON_T = 30, BEACON_USE_R = 2.6, BEACON_RELURE = 5;
 const COL = { wood: [0.55, 0.42, 0.28], leaf: [0.3, 0.55, 0.3], fire: [1.0, 0.5, 0.15], dust: [0.35, 0.42, 0.5], spark: [1.0, 0.8, 0.45] };
 const inArena = (x, z, m) => x > ARENA_RECT.x0 - m && x < ARENA_RECT.x1 + m && z > ARENA_RECT.z0 - m && z < ARENA_RECT.z1 + m;
 
 export class Props {
   constructor(game) {
     this.g = game; this.w = game.world; this.gfx = game.gfx;
-    this.list = []; this.trees = []; this.bams = []; this.conts = []; this.traps = []; this.fires = []; this.falling = [];
+    this.list = []; this.trees = []; this.bams = []; this.conts = []; this.traps = []; this.fires = []; this.falling = []; this.toppling = []; this.traces = [];
     this.byOwn = new Map();
-    // 火光：4 盏动态灯，构造时就建好（不用时亮度 0）
+    // 火光：8 盏动态灯，构造时就建好（不用时亮度 0）；第七批：4 → 8，且所有火都画火苗
     this.fireSrc = [];
-    for (let i = 0; i < 4; i++) this.fireSrc.push(this.gfx.lights.add(0, 1.3, 0, 0xff7a30, 0, 15, 0));
+    for (let i = 0; i < N_FIRE_SRC; i++) this.fireSrc.push(this.gfx.lights.add(0, 1.3, 0, 0xff7a30, 0, 15, 0));
+    // 烽火台：每座一盏预留灯（map.js 里建好），这里只管计时与引敌
+    this.beaconT = BEACONS.map(() => 0); this.beaconR = BEACONS.map(() => 0);
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._s = new THREE.Vector3(); this._p = new THREE.Vector3();
     this.stats = this._newStats();
     this.w.props = this;
   }
-  _newStats() { return { felled: 0, crushed: 0, cut: 0, staked: 0, lit: 0, pushed: 0, smashed: 0, lured: 0, arrowBlocked: 0, coverBlocks: 0, valueLost: 0, valueGained: 0, flintUsed: 0, flintFound: 0, logs: 0, guardShrink: 0 }; }
+  _newStats() { return { felled: 0, crushed: 0, cut: 0, staked: 0, lit: 0, pushed: 0, smashed: 0, lured: 0, arrowBlocked: 0, coverBlocks: 0, valueLost: 0, valueGained: 0, flintUsed: 0, flintFound: 0, logs: 0, guardShrink: 0, toppled: 0, crushedBam: 0, traces: 0, beacons: 0 }; }
   get log() { return this.events; }
 
   // ---------------- 每局开局 ----------------
-  clear() { this.fires.length = 0; this.falling.length = 0; this.traps.length = 0; for (const s of this.fireSrc) s.intensity = 0; }
+  _beaconsOff() { for (let i = 0; i < this.beaconT.length; i++) { this.beaconT[i] = 0; this.beaconR[i] = 0; this.w.setBeacon(i, false); } }
+  clear() { this.fires.length = 0; this.falling.length = 0; this.toppling.length = 0; this.traps.length = 0; for (const s of this.fireSrc) s.intensity = 0; this._beaconsOff(); }
   reset() {
     const w = this.w, g = this.g;
-    this.list.length = 0; this.trees.length = 0; this.bams.length = 0; this.conts.length = 0; this.traps.length = 0; this.fires.length = 0; this.falling.length = 0;
+    this.list.length = 0; this.trees.length = 0; this.bams.length = 0; this.conts.length = 0; this.traps.length = 0; this.fires.length = 0; this.falling.length = 0; this.toppling.length = 0; this.traces.length = 0;
     this.byOwn.clear(); this.events = []; this.stats = this._newStats();
     for (const s of this.fireSrc) s.intensity = 0;
+    this._beaconsOff(); g.reveal = false;   // 第七批：烽火台的「全图容器显形」每局重置
     const rectOf = new Map();
     for (const s of w.solids) if (s.own) rectOf.set(s.own, s);
     TREES.forEach((t, i) => {
@@ -49,11 +65,11 @@ export class Props {
       this.trees.push(p); this.list.push(p);
     });
     (w.layout.bamboo || []).forEach((q, i) => {
-      const p = { type: 'bamboo', x: q.x, z: q.z, r: 0.45, hp: BAM_HP, state: 'stand', own: 'b' + i, kind: 'core', i, stake: i, rect: rectOf.get('b' + i) || null, hit: null, charges: 0 };
+      const p = { type: 'bamboo', x: q.x, z: q.z, r: 0.45, hp: BAM_HP, state: 'stand', own: 'b' + i, kind: 'core', i, stake: i, rect: rectOf.get('b' + i) || null, hit: null, charges: 0, s: q.s, topK: 0.62 };
       this.bams.push(p); this.list.push(p);
     });
     OUTER_BAMBOO.forEach((q, j) => {
-      const p = { type: 'bamboo', x: q.x, z: q.z, r: 0.45, hp: BAM_HP, state: 'stand', own: 'ob' + j, kind: 'outer', i: j, stake: N_BAMBOO + j, rect: rectOf.get('ob' + j) || null, hit: null, charges: 0 };
+      const p = { type: 'bamboo', x: q.x, z: q.z, r: 0.45, hp: BAM_HP, state: 'stand', own: 'ob' + j, kind: 'outer', i: j, stake: N_BAMBOO + j, rect: rectOf.get('ob' + j) || null, hit: null, charges: 0, s: q.s, topK: 0.36 };
       this.bams.push(p); this.list.push(p);
     });
     g.containers.forEach((c, i) => {
@@ -104,7 +120,12 @@ export class Props {
       if (d > reach + p.r) continue;
       if (d > 1.6 + p.r && Math.abs(angDiff(yaw, Math.atan2(dx, dz))) > half) continue;
       if (p.type === 'tree') { p.hp -= heavy ? 3 : 1; n++; g.fx.burst(p.x, 1.2, p.z, 6, COL.wood, 4, 0.3, 0.14); g.audio.sfx('hit', 0); if (p.hp <= 0) this._fell(p, x, z); else g.ui.float('砍树', p.x, 2.2, p.z, 'loot r0'); }
-      else if (p.type === 'bamboo') { p.hp -= heavy ? 2 : 1; n++; g.fx.burst(p.x, 1.0, p.z, 6, COL.leaf, 4, 0.3, 0.14); g.audio.sfx('hit', 0); if (p.hp <= 0) this._cut(p); }
+      else if (p.type === 'bamboo') {
+        n++; g.fx.burst(p.x, 1.0, p.z, 6, COL.leaf, 4, 0.3, 0.14); g.audio.sfx('hit', 0);
+        // 第七批：重击 = 整丛放倒（第三条用法）；轻击仍是两刀砍成竹签阵
+        if (heavy) this._topple(p, x, z);
+        else { p.hp -= 1; if (p.hp <= 0) this._cut(p); }
+      }
       else if (p.type === 'cont' && heavy) { if (this._smash(p)) n++; }
     }
     return n;
@@ -175,6 +196,96 @@ export class Props {
     this.noise(p.x, p.z, 10, 'noise');
   }
 
+  // ---------------- 第七批：竹丛整丛放倒（第三条用法） ----------------
+  /* 断竹茬：踩废的竹签阵 / 烧完的竹丛 / 放倒的竹丛，根部都留一茬（同一张实例网格，每丛一格） */
+  _trace(p) {
+    if (p.traced) return;
+    p.traced = true;
+    this._m.makeRotationY((p.x * 5.3 + p.z * 2.7) % 6.283); this._m.setPosition(p.x, 0, p.z);
+    this.w.setSpent(p.stake, this._m); this.stats.traces++;
+    this.traces.push({ x: p.x, z: p.z });
+  }
+  _topple(p, hx, hz) {
+    const g = this.g;
+    let dx = p.x - hx, dz = p.z - hz;
+    if (Math.abs(dx) >= Math.abs(dz)) { dx = dx >= 0 ? 1 : -1; dz = 0; } else { dz = dz >= 0 ? 1 : -1; dx = 0; }
+    p.state = 'toppling'; this.stats.toppled++;
+    this.toppling.push({ p, t: 0, dur: 0.45, dx, dz });
+    this._ev('topple', p.x, p.z, { dx, dz, kind: p.kind });
+    g.audio.sfx('swing', 2); g.audio.sfx('bolt');
+  }
+  _toppleDone(f) {
+    const g = this.g, w = this.w, p = f.p, h = g.hero;
+    p.state = 'fallen';
+    this._trace(p);
+    // 倒竹：先撤掉立着的碰撞体，再换一条 3 米长、0.8 米宽的倒竹（矮：挡人挡箭，不挡视线）
+    const old = p.rect; this._setRect(p, null);
+    const L = BAM_LOG_LEN, hw = BAM_LOG_W / 2;
+    const mk = (k) => (f.dx ? { x0: Math.min(p.x, p.x + f.dx * L * k), x1: Math.max(p.x, p.x + f.dx * L * k), z0: p.z - hw, z1: p.z + hw } : { x0: p.x - hw, x1: p.x + hw, z0: Math.min(p.z, p.z + f.dz * L * k), z1: Math.max(p.z, p.z + f.dz * L * k) });
+    let rect = null;
+    // 寨主院子禁区不许伸进去；倒竹也不许把撤离点彻底堵死（不通就缩短，还不通就不留碰撞体）
+    const ex = w.extracts.find((e) => e.open && !e.need);
+    for (const k of [1, 0.66, 0.33]) {
+      const r = mk(k);
+      if (inArena((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, Math.max(r.x1 - r.x0, r.z1 - r.z0) / 2)) continue;
+      if (r.x0 < -WALK || r.x1 > WALK || r.z0 < -WALK || r.z1 > WALK) continue;
+      const s = { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, h: 0.7, sight: false, own: null };
+      w.solids.push(s); this._nav(old || s, s);
+      if (!ex || w.nav.linked(h.x, h.z, ex.x, ex.z)) { rect = s; if (k < 1) this.stats.guardShrink++; break; }
+      w.solids.pop(); this._nav(old || s, s);
+    }
+    if (rect) p.rect = rect;
+    this._nav(old || { x0: p.x - 1, z0: p.z - 1, x1: p.x + 1, z1: p.z + 1 });
+    // 砸人：普通敌人 40% 最大气血，寨主 70
+    const r = rect || mk(1);
+    let crushed = 0;
+    for (const e of g.enemies) {
+      if (e.dead) continue;
+      const cx = e.x < r.x0 ? r.x0 : e.x > r.x1 ? r.x1 : e.x, cz = e.z < r.z0 ? r.z0 : e.z > r.z1 ? r.z1 : e.z;
+      if (Math.hypot(e.x - cx, e.z - cz) > e.r + 0.5) continue;
+      const dmg = e.kind === 'boss' ? BAM_TOPPLE_BOSS : Math.max(10, Math.round(e.maxHp * BAM_TOPPLE_K));
+      g.ui.float('砸中', e.x, 2.6 * e.scale, e.z, 'perfect');
+      if (g._damage(e, dmg, f.dx, f.dz, true, false, 0, false)) crushed++;
+    }
+    this.stats.crushedBam += crushed;
+    this._ev('fallen', p.x, p.z, { len: +(rect ? Math.max(rect.x1 - rect.x0, rect.z1 - rect.z0) : 0).toFixed(2), crushed, kind: p.kind });
+    g.audio.sfx('slam'); g.cam.shake = Math.max(g.cam.shake, 0.35);
+    g.fx.puff(p.x + f.dx * L * 0.5, 0.3, p.z + f.dz * L * 0.5, 6, COL.leaf, 2.6, 0.8, 1.2, 0.5);
+    this.noise(p.x, p.z, 8, 'noise');
+  }
+
+  // ---------------- 第七批：烽火台 ----------------
+  _nearBeacon(hx, hz, R) {
+    let best = -1, bd = R;
+    const B = this.w.beacons;
+    for (let i = 0; i < B.length; i++) { const d = Math.hypot(B[i].x - hx, B[i].z - hz); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
+  _lightBeacon(i) {
+    const g = this.g, h = g.hero, b = this.w.beacons[i];
+    if (!b) return 'none';
+    if (b.on) { g.ui.hint('烽火台已经点着了', 1.6); return 'beacon-on'; }
+    if (h.flint <= 0) { g.ui.hint('没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）', 2.2); g.audio.sfx('block'); return 'noflint'; }
+    h.flint--; this.stats.flintUsed++; this.stats.beacons++;
+    this.w.setBeacon(i, true); this.beaconT[i] = BEACON_T; this.beaconR[i] = BEACON_RELURE;
+    g.reveal = true;   // 全图容器在小地图显形（本局有效）
+    const n = this._lure(b.x, b.z, BEACON_R * g.diff.lure, 'beacon');
+    g.audio.sfx('wind'); g.audio.sfx('boom'); g.gfx.flash = Math.max(g.gfx.flash, 0.3);
+    g.ui.float('烽火', b.x, 4.2, b.z, 'perfect');
+    this._ev('beacon', b.x, b.z, { site: b.site, lured: n, dur: BEACON_T });
+    g._tip('beacon', '烽火把远处的敌人引过来看；全图的容器都在小地图上显形了');
+    return 'beacon';
+  }
+  _beaconTick(dt) {
+    const g = this.g, B = this.w.beacons;
+    for (let i = 0; i < this.beaconT.length; i++) {
+      if (this.beaconT[i] <= 0) continue;
+      this.beaconT[i] -= dt; this.beaconR[i] -= dt;
+      if (this.beaconR[i] <= 0) { this.beaconR[i] = BEACON_RELURE; this._lure(B[i].x, B[i].z, BEACON_R * g.diff.lure, 'beacon'); }
+      if (this.beaconT[i] <= 0) { this.w.setBeacon(i, false); this._ev('beaconOut', B[i].x, B[i].z, { site: B[i].site }); }
+    }
+  }
+
   // ---------------- 竹：砍成竹签阵 ----------------
   _cut(p) {
     const g = this.g, w = this.w;
@@ -204,7 +315,7 @@ export class Props {
         g.fx.burst(p.x, 0.4, p.z, 8, COL.leaf, 5, 0.3, 0.16);
         g._damage(e, D.trapDmg, nx, nz, true, false, 0, false);
         this._ev('stake', p.x, p.z, { who: e.kind, left: p.charges });
-        if (p.charges <= 0) { p.state = 'spent'; this.w.setStake(p.stake, this.w._zero); this.traps.splice(i, 1); break; }
+        if (p.charges <= 0) { p.state = 'spent'; this.w.setStake(p.stake, this.w._zero); this._trace(p); this.traps.splice(i, 1); break; }
       }
     }
   }
@@ -272,7 +383,7 @@ export class Props {
     const g = this.g, h = g.hero;
     if (h.flint <= 0) { g.ui.hint('没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）', 2.2); g.audio.sfx('block'); return false; }
     h.flint--; this.stats.flintUsed++;
-    const dur = p.type === 'bamboo' ? 12 : 14;
+    const dur = p.type === 'bamboo' ? 12 : 14, was = p.state;
     p.state = 'burn';
     const f = { x: p.x, z: p.z, t: 0, dur, p, tick: 0, relure: 3 };
     this.fires.push(f); this.stats.lit++;
@@ -281,7 +392,7 @@ export class Props {
       const v = all.reduce((s, id) => s + (ITEMS[id] ? ITEMS[id].v : 0), 0);
       if (all.length) { this.stats.valueLost += v; g.ui.float('烧毁 ' + all.length + ' 件', p.x, 2.4, p.z, 'hurt'); }
       c.loot = []; c.left = []; c.done = true; c.counted = true; c.smashed = true; this.w.smashContainer(c);   // 烧完只剩一地碎木
-    } else this.w.setBam(p.kind, p.i, true);
+    } else if (was !== 'fallen') this.w.setBam(p.kind, p.i, true);   // 第七批：已经放倒的竹子保持倒伏（烧完直接消失）
     g.audio.sfx('wind'); g.audio.sfx('boom'); g.gfx.flash = Math.max(g.gfx.flash, 0.35);
     g.ui.float('点火', p.x, 2.4, p.z, 'perfect');
     this._ev('ignite', p.x, p.z, { kind: p.type, dur });
@@ -315,6 +426,7 @@ export class Props {
           p.state = 'gone'; this.w.setBam(p.kind, p.i, false);
           const old = p.rect; this._setRect(p, null); this._nav(old || { x0: p.x - 1, z0: p.z - 1, x1: p.x + 1, z1: p.z + 1 });
           if (p.charges > 0) this.w.setStake(p.stake, this.w._zero);
+          this._trace(p);   // 第七批：烧完也留一茬断竹（踩废 / 烧完 / 放倒都留痕）
         } else p.state = 'burnt';
         this._ev('burnt', f.x, f.z, { kind: p.type });
         this.fires.splice(i, 1);
@@ -326,7 +438,7 @@ export class Props {
   nearest(hx, hz, R) {
     let best = null, bd = R;
     for (const p of this.list) {
-      if (p.type === 'tree' ? p.state !== 'stand' : (p.type === 'bamboo' ? (p.state !== 'stand' && p.state !== 'stake') : p.state !== 'stand' && p.state !== 'cover')) continue;
+      if (p.type === 'tree' ? p.state !== 'stand' : (p.type === 'bamboo' ? (p.state !== 'stand' && p.state !== 'stake' && p.state !== 'fallen') : p.state !== 'stand' && p.state !== 'cover')) continue;
       const d = Math.hypot(p.x - hx, p.z - hz);
       if (d < bd) { bd = d; best = p; }
     }
@@ -336,8 +448,12 @@ export class Props {
   use() {
     const g = this.g, h = g.hero;
     if (g.state !== 'raid' || h.state === 'dead') return 'none';
-    const p = this.nearest(h.x, h.z, 2.4);
-    if (!p) { g.ui.hint('附近没有能用的东西（箱子可推 / 竹丛可点）', 1.6); return 'none'; }
+    const p = this.nearest(h.x, h.z, 2.4), bi = this._nearBeacon(h.x, h.z, BEACON_USE_R);
+    if (bi >= 0) {   // 第七批：烽火台离得更近就先点烽火
+      const b = this.w.beacons[bi];
+      if (!p || Math.hypot(b.x - h.x, b.z - h.z) <= Math.hypot(p.x - h.x, p.z - h.z)) return this._lightBeacon(bi);
+    }
+    if (!p) { g.ui.hint('附近没有能用的东西（箱子可推 / 竹丛可点 / 烽火台可点）', 1.6); return 'none'; }
     if (p.type === 'tree') { g.ui.hint('枯树要拿刀砍倒：倒下能砸人、挡箭、挡视线', 2.2); g.audio.sfx('block'); return 'tree'; }
     if (p.type === 'bamboo') return this._ignite(p) ? 'ignite' : 'noflint';
     if (!p.pushed) return this._push(p) ? 'push' : 'blocked';
@@ -356,26 +472,46 @@ export class Props {
       this.w.setTree(f.p.idx, this._m);
       if (u >= 1) { this.falling.splice(i, 1); this._fellDone(f); }
     }
+    // 第七批：竹丛整丛放倒（和倒树同一套摆法：先绕 Y 转到倒向，再绕局部 X 放平）
+    for (let i = this.toppling.length - 1; i >= 0; i--) {
+      const f = this.toppling[i], p = f.p; f.t += dt;
+      const u = Math.min(1, f.t / f.dur), k = u * u * (3 - 2 * u), ang = k * Math.PI / 2;
+      this._e.set(0, Math.atan2(-f.dz, f.dx), -ang, 'YXZ'); this._q.setFromEuler(this._e);
+      this._m.compose(this._p.set(p.x, 0.22 * k, p.z), this._q, this._s.set(p.s, p.s * (1 - (1 - p.topK) * k), p.s));
+      this.w.setBamM(p.kind, p.i, this._m);
+      if (u >= 1) { this.toppling.splice(i, 1); this._toppleDone(f); }
+    }
     this._trapTick(dt);
     this._fireTick(dt);
+    this._beaconTick(dt);
   }
   // 画火光（由 World.update 在贴地光斑的 begin / end 之间调用）
+  // 第七批：所有火都画火苗 / 光晕 / 光斑；灯只有 8 个槽，按离主角远近分配给最近的几堆
   draw(D, gfx, t) {
-    for (let i = 0; i < this.fireSrc.length; i++) {
-      const f = this.fires[i], s = this.fireSrc[i];
-      if (!f) { s.intensity = 0; continue; }
+    const h = this.g.hero, F = this.fires, S = this.fireSrc;
+    for (let i = 0; i < S.length; i++) S[i].intensity = 0;
+    for (let i = 0; i < F.length; i++) {
+      const f = F[i];
       const k = Math.min(1, f.t / 0.4) * Math.min(1, (f.dur - f.t) / 0.8), fl = 0.8 + 0.14 * Math.sin(t * 13 + i) + 0.06 * Math.sin(t * 29.3 + i * 2);
-      s.x = f.x; s.z = f.z; s.intensity = 26 * k * fl;
+      f._k = k; f._fl = fl;
       gfx.glows.add(f.x, 0.7, f.z, 1.4 * fl, 2.3, 1.0, 0.5, 0.12, 0.8 * k); gfx.glows.add(f.x, 1.7, f.z, 4.4, 4.8, 1.0, 0.42, 0.1, 0.3 * k * fl);
       gfx.glows.add(f.x + 0.1 * Math.sin(t * 9), 0.55 + 0.15 * Math.sin(t * 13), f.z, 0.7, 1.3, 1.0, 0.9, 0.6, 0.8 * k);
       D.add(f.x, f.z, 5.5, 1.0, 0.45, 0.15, 0.5 * k * fl);
     }
+    const n = Math.min(F.length, S.length);
+    if (F.length > S.length) {
+      const order = F.map((f, i) => i).sort((a, b) => ((F[a].x - h.x) ** 2 + (F[a].z - h.z) ** 2) - ((F[b].x - h.x) ** 2 + (F[b].z - h.z) ** 2));
+      for (let j = 0; j < n; j++) { const f = F[order[j]], s = S[j]; s.x = f.x; s.z = f.z; s.intensity = 26 * f._k * f._fl; }
+    } else for (let j = 0; j < n; j++) { const f = F[j], s = S[j]; s.x = f.x; s.z = f.z; s.intensity = 26 * f._k * f._fl; }
     for (const p of this.traps) if (p.state === 'stake') D.add(p.x, p.z, 1.5, 0.55, 0.75, 0.45, 0.16);
+    // 第七批：踩废 / 烧完 / 放倒留下的断竹茬，贴一小片暗光斑，远处也看得出这里发生过什么
+    for (const p of this.traces) D.add(p.x, p.z, 1.25, 0.5, 0.56, 0.38, 0.1);
   }
-  // 这一箭是不是被「倒木 / 推过的箱子」挡下的（给实测计数用）
+  // 这一箭是不是被「倒木 / 倒竹 / 推过的箱子」挡下的（给实测计数用）
   coverAt(x, z, m) {
     m = m || 0;
     for (const p of this.trees) if (p.state === 'log' && p.rect && x > p.rect.x0 - m && x < p.rect.x1 + m && z > p.rect.z0 - m && z < p.rect.z1 + m) return true;
+    for (const p of this.bams) if (p.state === 'fallen' && p.rect && x > p.rect.x0 - m && x < p.rect.x1 + m && z > p.rect.z0 - m && z < p.rect.z1 + m) return true;
     for (const p of this.conts) if (p.sight && x > p.sight.x0 - m && x < p.sight.x1 + m && z > p.sight.z0 - m && z < p.sight.z1 + m) return true;
     return false;
   }

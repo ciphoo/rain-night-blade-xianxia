@@ -6,24 +6,34 @@ export class Nav {
     this.half = half; const n = this.n = half * 2; this.rad = rad;
     this.block = new Uint8Array(n * n);
     this.rebuild(solids);
-    this.g = new Float32Array(n * n); this.f = new Float32Array(n * n); this.from = new Int32Array(n * n); this.mark = new Uint32Array(n * n); this.stamp = 0; this.heap = [];
+    /* 第七批：g / f 改成 Float64Array。原先是 Float32Array，而比较用的是 JS 双精度的 ng：
+       fround 把 g 向上取整之后，另一个父格推过来的同一个代价会「看起来更小」，于是同一格被反复重推、
+       反复重弹 —— 96² 的网格上还能凑合，128² 的网格上一次寻路能弹出 40 万格（网格只有 1.6 万格），
+       既把 24 万的搜索上限撞掉（返回 null），又是帧预算的定时炸弹。 */
+    this.g = new Float64Array(n * n); this.f = new Float64Array(n * n); this.from = new Int32Array(n * n); this.mark = new Uint32Array(n * n); this.stamp = 0; this.heap = [];
   }
   // 每局换布局后重新铺一遍阻挡格（网格尺寸不变，缓冲区复用）。
   // 第六批：给了 r（{x0,z0,x1,z1}）就只重算这一块 —— 砍倒一棵树 / 推走一只箱子时不必把 9216 个格子全查一遍
+  // 第七批：改成「先把这一块清空，再把每个碰撞体涂到它盖住的格子上」。原先是「每个格子把全部碰撞体查一遍」，
+  //   128² 网格 × 750 个碰撞体 = 1230 万次比较（实测 23 ms）；现在是 16384 + 碰撞体数（实测 ≈1 ms），
+  //   开局生成布局时要铺 1–6 次网格，这一项直接决定开局的卡顿。判定口径与原来完全一致（见 d_navcheck.mjs 的逐格比对）。
   rebuild(solids, r) {
-    const half = this.half, n = this.n, rad = this.rad, block = this.block;
+    const half = this.half, n = this.n, rad = this.rad, block = this.block, edge = half - 1.2;
     let ix0 = 0, ix1 = n - 1, iz0 = 0, iz1 = n - 1;
     if (r) {
       const m = rad + 1;
       ix0 = Math.max(0, Math.floor(r.x0 - m + half)); ix1 = Math.min(n - 1, Math.floor(r.x1 + m + half));
       iz0 = Math.max(0, Math.floor(r.z0 - m + half)); iz1 = Math.min(n - 1, Math.floor(r.z1 + m + half));
     }
-    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-      const x = ix - half + 0.5, z = iz - half + 0.5;
-      let b = 0;
-      if (Math.abs(x) > half - 1.2 || Math.abs(z) > half - 1.2) b = 1;
-      else for (const s of solids) { if (x > s.x0 - rad && x < s.x1 + rad && z > s.z0 - rad && z < s.z1 + rad) { b = 1; break; } }
-      block[iz * n + ix] = b;
+    for (let iz = iz0; iz <= iz1; iz++) {
+      const bz = Math.abs(iz - half + 0.5) > edge, row = iz * n;
+      for (let ix = ix0; ix <= ix1; ix++) block[row + ix] = (bz || Math.abs(ix - half + 0.5) > edge) ? 1 : 0;
+    }
+    for (const s of solids) {
+      // 格心 x = ix - half + 0.5；「x > s.x0 - rad」等价于 ix ≥ floor(s.x0 - rad + half - 0.5) + 1，「x < s.x1 + rad」等价于 ix ≤ ceil(s.x1 + rad + half - 0.5) - 1
+      const a = Math.max(ix0, Math.floor(s.x0 - rad + half - 0.5) + 1), b = Math.min(ix1, Math.ceil(s.x1 + rad + half - 0.5) - 1);
+      const c = Math.max(iz0, Math.floor(s.z0 - rad + half - 0.5) + 1), d = Math.min(iz1, Math.ceil(s.z1 + rad + half - 0.5) - 1);
+      for (let iz = c; iz <= d; iz++) { const row = iz * n; for (let ix = a; ix <= b; ix++) block[row + ix] = 1; }
     }
   }
   // 从 (sx,sz) 出发能不能走到 (tx,tz)：物件系统用它判断「这根倒木会不会把路彻底堵死」
@@ -105,6 +115,11 @@ export class Nav {
       while (j > i && !this.los(ax, az, pts[j].x, pts[j].z)) j--;
       out.push(pts[j]); ax = pts[j].x; az = pts[j].z; i = j + 1;
     }
+    /* 第七批：起点自己不在「最近的可走格」里时（脚下这一格是阻挡格 —— 导航网格按 NAV_RAD 0.42 膨胀，
+       贴着障碍物站的主角 / 敌人很容易落在阻挡格里），整条路是从那一格的中心起步算的，
+       而拉直后的第一个路点可能隔着障碍物在另一侧。不补这一段，走的人会顶着障碍物原地推：
+       第七批实测主角被一丛竹子挡了 212 秒（机器人），敌人同样会卡住。 */
+    if (this.cell(sx, sz) !== s && !(out.length && out[0].x === a0.x && out[0].z === a0.z)) out.unshift({ x: a0.x, z: a0.z });
     return out;
   }
   _push(c) { const h = this.heap, f = this.f; let i = h.length; h.push(c); while (i > 0) { const p = (i - 1) >> 1; if (f[h[p]] <= f[c]) break; h[i] = h[p]; i = p; } h[i] = c; }

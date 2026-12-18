@@ -5,7 +5,7 @@ import { QUALITY } from './gfx.js';
 import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
 import { VP, getMode } from './vp.js';
-import { HALF } from './layout.js';
+import { HALF, SITE_INFO } from './layout.js';
 
 // ============================================================
 // 界面：标题 / 营地（出战·仓库·行商·营帐）/ 局内 HUD / 行囊 / 结算
@@ -427,7 +427,7 @@ export class UI {
       this._ns = ns; $('bSearch').classList.toggle('on', !!near);
       const T = this._touchUI(), u = T ? '点「用」' : '按 C ';
       let t = near ? (T ? '点「搜」翻 ' : '按 E 翻 ') + CONT[near.kind].n : '';
-      if (pn) t += (t ? ' · ' : '') + (pn.type === 'tree' ? '拿刀砍倒枯树：砸人、挡箭、挡视线' : pn.type === 'bamboo' ? (pn.state === 'stake' ? u + '点火引敌' : u + '点火引敌 · 砍倒成竹签阵') : pn.pushed ? u + '点火（货会烧掉）' : u + '推走当掩体');
+      if (pn) t += (t ? ' · ' : '') + (pn.type === 'tree' ? '拿刀砍倒枯树：砸人、挡箭、挡视线' : pn.type === 'bamboo' ? (pn.state === 'stake' ? u + '点火引敌' : pn.state === 'fallen' ? u + '点火（烧掉倒竹）' : u + '点火引敌 · 轻砍成竹签阵 · 重击整丛放倒') : pn.pushed ? u + '点火（货会烧掉）' : u + '推走当掩体');
       if (t && g.state === 'raid') this.hint(t, 2.5);
     }
     if (pn !== this._pu) { this._pu = pn; $('bUse').classList.toggle('on', !!pn && pn.type !== 'tree'); }
@@ -540,14 +540,32 @@ export class UI {
     c.setTransform(1, 0, 0, 1, 0, 0);
     const mp = (x, z) => ({ x: o + s * k * (x + z), y: o + s * k * (z - x) });
     const h = g.hero, fx = Math.sin(h.yaw), fz = Math.cos(h.yaw);
-    // 主角周围的可见范围（相机大致看 14 米）
+    // 主角周围的可见范围（第七批：镜头拉远一档，圈跟着相机距离放大）
+    const vr = 14 * (g.cam && g.cam.dist ? g.cam.dist / 23 : 1);
     c.strokeStyle = 'rgba(200,225,255,0.22)'; c.lineWidth = 1.5;
-    c.beginPath(); c.arc(o + s * k * (h.x + h.z), o + s * k * (h.z - h.x), 14 * s, 0, 6.2832); c.stroke();
+    c.beginPath(); c.arc(o + s * k * (h.x + h.z), o + s * k * (h.z - h.x), vr * s, 0, 6.2832); c.stroke();
     // 撤离点
     c.lineWidth = 2.5;
     for (const x of g.world.extracts) {
       const p = mp(x.x, x.z), lock = x.need ? !g.bag.has('token') : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
       c.strokeStyle = lock ? '#ff6a50' : wait ? '#ffc24a' : '#7dffa0'; c.beginPath(); c.arc(p.x, p.y, 7, 0, 6.2832); c.stroke();
+    }
+    // 第七批：四角支线地（东渡口 / 废窑场 / 乱葬岗 / 烽火台）+ 烽火台点没点
+    c.lineWidth = 1.5;
+    for (const sd of SITE_INFO) {
+      const p = mp(sd.x, sd.z);
+      c.strokeStyle = 'rgba(232,201,138,0.6)';
+      c.beginPath(); c.moveTo(p.x, p.y - 5.5); c.lineTo(p.x + 5.5, p.y); c.lineTo(p.x, p.y + 5.5); c.lineTo(p.x - 5.5, p.y); c.closePath(); c.stroke();
+    }
+    for (const b of g.world.beacons || []) {
+      const p = mp(b.x, b.z);
+      c.fillStyle = b.on ? '#ff9a3c' : 'rgba(255,154,60,0.4)';
+      c.beginPath(); c.arc(p.x, p.y, b.on ? 4.2 : 3, 0, 6.2832); c.fill();
+    }
+    // 第七批：点着烽火台之后，全图容器显形（本局有效）
+    if (g.reveal) {
+      c.fillStyle = '#e8c060';
+      for (const ct of g.containers) { if (ct.done || ct.isCorpse) continue; const p = mp(ct.x, ct.z); c.fillRect(p.x - 1.5, p.y - 1.5, 3, 3); }
     }
     // 有警觉的敌人
     for (const e of g.enemies) {
@@ -559,8 +577,8 @@ export class UI {
     c.save(); c.translate(p.x, p.y); c.rotate(Math.atan2(fz - fx, fx + fz));
     c.fillStyle = '#ffffff'; c.beginPath(); c.moveTo(8, 0); c.lineTo(-5, 5); c.lineTo(-2, 0); c.lineTo(-5, -5); c.closePath(); c.fill();
     c.restore();
-    // ---- 跟随放大窗（画在全图左下角，主角周围 ±15 米）----
-    const IS = Math.round(S * 0.55), R = 15, ix = 4, iy = S - IS - 4, zs = IS / (R * 2 * 1.4142 + 3), zo = IS / 2;
+    // ---- 跟随放大窗（画在全图左下角，主角周围 ±17 米；第七批：世界放大，窗也跟着放大一点）----
+    const IS = Math.round(S * 0.55), R = 17, ix = 4, iy = S - IS - 4, zs = IS / (R * 2 * 1.4142 + 3), zo = IS / 2;
     const hx = h.x, hz = h.z;
     c.save();
     c.beginPath(); c.rect(ix, iy, IS, IS); c.clip();

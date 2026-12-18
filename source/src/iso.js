@@ -10,11 +10,14 @@ export const PITCH = 48 * Math.PI / 180;
 
 export class IsoCam {
   constructor(camera) {
-    this.cam = camera; this.fx = 0; this.fz = 0; this.dist = 30; this.zoom = 1; this.zoomT = 1; this.shake = 0; this.kickX = 0; this.kickZ = 0; this.t = 0;
+    this.cam = camera; this.fx = 0; this.fz = 0; this.dist = 30; this.fogK = 23 / 30; this.zoom = 1; this.zoomT = 1; this.shake = 0; this.kickX = 0; this.kickZ = 0; this.t = 0;
   }
   resize(aspect) {
     this.cam.aspect = aspect;
-    this.dist = aspect < 0.75 ? 48 : aspect < 1.2 ? 32 : 23;
+    // 第七批：世界 96m×96m → 128m×128m，镜头再拉远一档，可视范围跟着放大
+    //   竖屏手机 48 → 56 / 平板 32 → 40 / 桌面 23 → 29 / 横屏手机 23 → 26
+    this.dist = aspect < 0.75 ? 56 : aspect < 1.2 ? 40 : aspect < 2.0 ? 29 : 26;
+    this.fogK = 23 / this.dist;   // 雾密度 = 0.011 × fogK：镜头拉远后地面观感不变（main.js 里按这个换算）
     this.cam.fov = 30; this.cam.near = 2; this.cam.far = 420; this.cam.updateProjectionMatrix();
   }
   follow(x, z, dt, snap) {

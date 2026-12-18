@@ -4,7 +4,7 @@ import { Trail, Stains } from './fx.js';
 import { RIGHT, FWD } from './iso.js';
 import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter } from './items.js';
 import { CONT, START, FORT_Z } from './map.js';
-import { genLayout, ZONE_K, zoneOf } from './layout.js';
+import { genLayout, ZONE_K, zoneOf, WALK } from './layout.js';
 import { Props } from './objects.js';
 
 // ============================================================
@@ -60,6 +60,7 @@ export class Game {
     this.thunderT = 9; this.thunderSfx = 0; this.result = null; this.resultShown = false; this.tips = {};
     this.campMsg = ''; this.barkT = 0; this.spawn = { x: -32, z: 33 }; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
     this.raidNo = 0; this.tacT = 0; this.fetches = 0; this.patrol = null; this.fire = null; this.wave2T = 0; this.layout = null;
+    this.reveal = false;   // 第七批：点着烽火台之后全图容器在小地图显形（每局由 props.reset() 重置）
     this._mkPools(); this._makeHero(); this._mkCones();
     this.props = new Props(this);          // 第六批：场景物件互动（树 / 竹 / 容器）
     this._parkHero();
@@ -70,7 +71,9 @@ export class Game {
     this.pool = { bandit: [], archer: [], gunner: [], shield: [], boss: [] };
     // 池子按「每局同时在场的最大编制」预留（含巡夜队与「劫」的加派）；增援是后加的，不够时现建
     // 第五批：世界放大，敌人 28 → 53，池子同步放大（53 + 寨主 + 加派 5 + 增援 5 + 巡夜 2 = 66）
-    for (const [k, n] of [['bandit', 44], ['archer', 15], ['gunner', 9], ['shield', 11], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
+    // 第七批：世界再放大，敌人 53 → 81（岗位 81 + 「劫」加派 5 + 巡夜 2 = 88）；按各兵种上限预留：
+    //   山贼 46+5+2 / 弓手 18+4 / 火铳 8+4 / 盾卫 8+2 / 寨主 1 = 99（实测见 logs/m_pool.log）
+    for (const [k, n] of [['bandit', 54], ['archer', 22], ['gunner', 12], ['shield', 10], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
     this.arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 1.1);
     this.arrowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.5, 0.7) });
     this.arrowMatMine = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 2.0, 3.0) });
@@ -810,8 +813,11 @@ export class Game {
     if (d < 0.4) return d;
     e.repath -= dt;
     if (!e.path || e.repath <= 0 || Math.hypot(e.pgx - tx, e.pgz - tz) > 1.6) {
-      e.path = this.world.nav.path(e.x, e.z, tx, tz) || [{ x: tx, z: tz }];
-      e.pi = 0; e.repath = 0.6 + Math.random() * 0.5; e.pgx = tx; e.pgz = tz;
+      const nav = this.world.nav;
+      // 第七批：直线可达就不跑 A*（地图放大后一次长距离 A* 要 0.28ms，几十个敌人同时追就是帧预算的大头）；
+      //         没警觉的敌人（巡逻 / 去看火光）目标本来就不动，重寻路间隔放长
+      e.path = nav.los(e.x, e.z, tx, tz) ? [{ x: tx, z: tz }] : (nav.path(e.x, e.z, tx, tz) || [{ x: tx, z: tz }]);
+      e.pi = 0; e.repath = e.alert ? 0.6 + Math.random() * 0.5 : 1.6 + Math.random() * 1.2; e.pgx = tx; e.pgz = tz;
     }
     let wp = e.path[e.pi];
     while (e.pi < e.path.length - 1 && Math.hypot(wp.x - e.x, wp.z - e.z) < 0.6) { e.pi++; wp = e.path[e.pi]; }
@@ -1387,7 +1393,9 @@ export class Game {
   _reinforce(opt) {
     const o = opt || {}, h = this.hero, D = this.diff, n = o.n || D.reinfN, cands = [];
     const ex = D.id === 'jie' && !o.at ? this.world.extracts.find((x) => x.open && !x.need) : null;
-    const ok = (x, z, hide) => Math.abs(x) <= 33 && Math.abs(z) <= 33 && this.world.nav.walk(x, z) && (!hide || !this.world.sightClear(x, z, h.x, h.z));
+    // 第七批：世界放大，增援的落点范围跟着 WALK 走（原来写死 ±33）
+    const LIM = WALK - 2.4;
+    const ok = (x, z, hide) => Math.abs(x) <= LIM && Math.abs(z) <= LIM && this.world.nav.walk(x, z) && (!hide || !this.world.sightClear(x, z, h.x, h.z));
     for (let i = 0; i < 200 && cands.length < n; i++) {
       const a = Math.random() * TAU; let x, z;
       if (o.at) { const r = rnd(1, 3.4); x = o.at.x + Math.sin(a) * r; z = o.at.z + Math.cos(a) * r; }
@@ -1396,7 +1404,7 @@ export class Game {
       if (!ok(x, z, !o.at)) continue;
       cands.push({ x, z });
     }
-    for (let i = 0; i < 60 && cands.length < n; i++) { const x = -30 + Math.random() * 60, z = -30 + Math.random() * 60; if (this.world.nav.walk(x, z) && Math.hypot(x - h.x, z - h.z) > 14) cands.push({ x, z }); }
+    for (let i = 0; i < 60 && cands.length < n; i++) { const x = -LIM + Math.random() * LIM * 2, z = -LIM + Math.random() * LIM * 2; if (this.world.nav.walk(x, z) && Math.hypot(x - h.x, z - h.z) > 14) cands.push({ x, z }); }
     const kinds = ['bandit', 'bandit', 'archer', 'shield', 'bandit'];
     cands.forEach((c, i) => { const e = this._spawn(kinds[i % kinds.length], c.x, c.z, [[c.x, c.z]], 0); e.hunt = true; e.alert = true; e.state = 'chase'; e.mark = '!'; e.lastX = h.x; e.lastZ = h.z; e.cd = 0.5; });
     this.ui.banner(o.from === 'fetch' ? '救兵赶到' : o.from === 'wave2' ? '第二波增援' : '增援赶到'); this.audio.sfx('drum'); this.audio.vo('bark6', 0.9);
