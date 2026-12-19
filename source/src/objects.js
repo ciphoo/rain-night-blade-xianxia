@@ -29,6 +29,13 @@ const N_FIRE_SRC = 8;                                    // 火光源槽（第�
 const BAM_LOG_LEN = 3.0, BAM_LOG_W = 0.8;                 // 倒竹碰撞体：长 3 米、宽 0.8 米（矮，不挡视线）
 const BAM_TOPPLE_K = 0.4, BAM_TOPPLE_BOSS = 70;           // 倒竹砸人：普通敌人 40% 最大气血 / 寨主 70
 const BEACON_R = 30, BEACON_T = 30, BEACON_USE_R = 2.6, BEACON_RELURE = 5;
+// ---- 第八批：声响与火光的可见判定层 ----
+// 判定半径全部收口到 noiseR(base) / lureR(base) 两个函数：_lure 判定、出手前预览、场景里画出来的圈用的是同一个数。
+// 主角自己的脚步与斩击也走同一套「响声引敌」判定（只引没警觉的，不直接拉警报）。
+const STEP_NOISE = 2.0, SLASH_LIGHT = 2.8, SLASH_HEAVY = 3.8, ULT_NOISE = 6.0;
+const SIG_LIFE = 1.15;                                   // 一次动作的判定圈在场景里留多久（秒）
+const RING_MAX = 16, RING_N = 40;                        // 可见光圈：最多同时 16 个环，每个 40 段
+const RING_VPR = 9 * RING_N;                             // 每个环的顶点数（填充扇面 3N + 外沿描边 6N）
 const COL = { wood: [0.55, 0.42, 0.28], leaf: [0.3, 0.55, 0.3], fire: [1.0, 0.5, 0.15], dust: [0.35, 0.42, 0.5], spark: [1.0, 0.8, 0.45] };
 const inArena = (x, z, m) => x > ARENA_RECT.x0 - m && x < ARENA_RECT.x1 + m && z > ARENA_RECT.z0 - m && z < ARENA_RECT.z1 + m;
 
@@ -44,19 +51,105 @@ export class Props {
     this.beaconT = BEACONS.map(() => 0); this.beaconR = BEACONS.map(() => 0);
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._s = new THREE.Vector3(); this._p = new THREE.Vector3();
     this.stats = this._newStats();
+    // 第八批：最近发出的声响 / 火光判定（给可见层画圈、给实测核对「范围 == 判定」）
+    this.signals = [];
+    this.previews = [];
+    this._prevT = 0;
+    this._mkRings();
     this.w.props = this;
+  }
+  /* 可见判定层：一张动态网格常驻场景（不是 InstancedMesh、不是灯），每帧画「刚刚发生的判定圈」与「出手前的预览圈」。
+     t_b6_perf 要求场景里的 InstancedMesh 只比基线多 4 张、灯对象 0 增；这里是一张普通 Mesh，构造时建好，不随局数增减。 */
+  _mkRings() {
+    const V = RING_MAX * RING_VPR;
+    const pos = new Float32Array(V * 3), col = new Float32Array(V * 4);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aCol', new THREE.BufferAttribute(col, 4).setUsage(THREE.DynamicDrawUsage));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      vertexShader: 'attribute vec4 aCol; varying vec4 vCol; void main(){ vCol = aCol; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'varying vec4 vCol; void main(){ gl_FragColor = vec4(vCol.rgb, vCol.a); }'
+    });
+    const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = 2; m.visible = false;
+    this.ringGeo = geo; this.ringPos = pos; this.ringCol = col; this.ringMesh = m;
+    this.gfx.scene.add(m);
+  }
+  // ---- 判定半径的唯一来源 ----
+  noiseR(base) { return base * this.g.diff.noise; }
+  lureR(base) { return base * this.g.diff.lure; }
+  stepR() { return this.noiseR(STEP_NOISE); }
+  slashR(heavy) { return this.noiseR(heavy ? SLASH_HEAVY : SLASH_LIGHT); }
+  /* 这个圈会惊动哪些人（与 _lure 的过滤条件逐字一致：没死、没警觉、不是寨主、距离 ≤ R） */
+  willLure(x, z, R) {
+    const out = [];
+    for (const e of this.g.enemies) {
+      if (e.dead || e.alert || e.kind === 'boss') continue;
+      if (Math.hypot(e.x - x, e.z - z) > R) continue;
+      out.push(e);
+    }
+    return out;
+  }
+  /* 出手前预览：脚步 / 斩击（轻或重）/ 身边「用」与砍伐当下会发出的判定圈。全部走到 willLure，范围与判定同源。 */
+  previewList() {
+    const g = this.g, h = g.hero, out = [];
+    if (g.state !== 'raid' || h.state === 'dead') return out;
+    const add = (kind, action, x, z, r, extra) => { const R = +r.toFixed(2); out.push(Object.assign({ kind, action, x: +x.toFixed(2), z: +z.toFixed(2), r: R, caught: this.willLure(x, z, R) }, extra || {})); };
+    add('step', '脚步', h.x, h.z, this.stepR());
+    const heavy = h.state === 'charge' || (h.holdT >= 0.3 && !!g.input.atk);
+    add('slash', heavy ? '重斩' : '斩击', h.x, h.z, this.slashR(heavy));
+    const p = this.nearest(h.x, h.z, 2.4), bi = this._nearBeacon(h.x, h.z, BEACON_USE_R);
+    let beaconFirst = false;
+    if (bi >= 0) { const b = this.w.beacons[bi]; if (!p || Math.hypot(b.x - h.x, b.z - h.z) <= Math.hypot(p.x - h.x, p.z - h.z)) beaconFirst = true; }
+    if (beaconFirst) {
+      const b = this.w.beacons[bi];
+      if (!b.on && h.flint > 0) add('lure', '烽火', b.x, b.z, this.lureR(BEACON_R));
+      return out;
+    }
+    if (!p) return out;
+    if (p.type === 'tree') add('noise', '砍倒', p.x, p.z, this.noiseR(10));
+    else if (p.type === 'bamboo') {
+      if (p.state === 'stand') {
+        add('noise', heavy ? '放倒' : '砍竹', p.x, p.z, this.noiseR(heavy ? 8 : 5));
+        if (h.flint > 0) add('lure', '点火', p.x, p.z, this.lureR(18));
+      } else if (h.flint > 0) add('lure', '点火', p.x, p.z, this.lureR(18));
+    } else if (p.type === 'cont') {
+      if (p.state === 'stand' && !p.pushed && !p.c.lock) {
+        add('noise', '推箱', p.x, p.z, this.noiseR(6));
+        add('noise', '打翻', p.x, p.z, this.noiseR(12));
+      } else if ((p.pushed || p.state === 'cover') && h.flint > 0) add('lure', '点火', p.x, p.z, this.lureR(18));
+    }
+    return out;
+  }
+  /* UI 提示用：身边这件东西当下这个动作会惊动几个人 */
+  previewHint(p) {
+    if (!p) return null;
+    const list = this.previews && this.previews.length ? this.previews : this.previewList();
+    const act = p.type === 'tree' ? '砍倒' : p.type === 'bamboo' ? ((p.state === 'stake' || p.state === 'fallen') ? '点火' : (p.state === 'stand' ? (this.g.hero.flint > 0 ? '点火' : '砍竹') : null)) : (p.pushed || p.state === 'cover' ? '点火' : '推箱');
+    if (!act) return null;
+    const hit = list.find((q) => q.kind !== 'step' && q.kind !== 'slash' && q.action === act);
+    if (!hit) return null;
+    return { action: hit.action, n: hit.caught.length, r: hit.r };
   }
   _newStats() { return { felled: 0, crushed: 0, cut: 0, staked: 0, lit: 0, pushed: 0, smashed: 0, lured: 0, arrowBlocked: 0, coverBlocks: 0, valueLost: 0, valueGained: 0, flintUsed: 0, flintFound: 0, logs: 0, guardShrink: 0, toppled: 0, crushedBam: 0, traces: 0, beacons: 0 }; }
   get log() { return this.events; }
 
   // ---------------- 每局开局 ----------------
   _beaconsOff() { for (let i = 0; i < this.beaconT.length; i++) { this.beaconT[i] = 0; this.beaconR[i] = 0; this.w.setBeacon(i, false); } }
-  clear() { this.fires.length = 0; this.falling.length = 0; this.toppling.length = 0; this.traps.length = 0; for (const s of this.fireSrc) s.intensity = 0; this._beaconsOff(); }
+  clear() {
+    this.fires.length = 0; this.falling.length = 0; this.toppling.length = 0; this.traps.length = 0;
+    for (const s of this.fireSrc) s.intensity = 0; this._beaconsOff();
+    this.signals.length = 0; this.previews.length = 0;
+    if (this.ringGeo) { this.ringGeo.setDrawRange(0, 0); if (this.ringMesh) this.ringMesh.visible = false; }
+  }
   reset() {
     const w = this.w, g = this.g;
     this.list.length = 0; this.trees.length = 0; this.bams.length = 0; this.conts.length = 0; this.traps.length = 0; this.fires.length = 0; this.falling.length = 0; this.toppling.length = 0; this.traces.length = 0;
     this.byOwn.clear(); this.events = []; this.stats = this._newStats();
     for (const s of this.fireSrc) s.intensity = 0;
+    this.signals.length = 0; this.previews.length = 0; this._prevT = 0;
+    if (this.ringGeo) { this.ringGeo.setDrawRange(0, 0); if (this.ringMesh) this.ringMesh.visible = false; }
     this._beaconsOff(); g.reveal = false;   // 第七批：烽火台的「全图容器显形」每局重置
     const rectOf = new Map();
     for (const s of w.solids) if (s.own) rectOf.set(s.own, s);
@@ -98,17 +191,26 @@ export class Props {
   _ev(type, x, z, extra) { this.events.push(Object.assign({ type, x: +x.toFixed(2), z: +z.toFixed(2), t: +this.g.raidT.toFixed(2) }, extra || {})); }
 
   // ---------------- 响声 / 火光：把没警觉的敌人引过去看 ----------------
+  /* 判定与可见层共用这一处：先把「会引动谁」按判定条件算出来（willLure），再改状态，最后记一条信号给场景画圈 */
   _lure(x, z, R, why) {
-    const g = this.g; let n = 0;
-    for (const e of g.enemies) {
-      if (e.dead || e.alert || e.kind === 'boss') continue;
-      if (Math.hypot(e.x - x, e.z - z) > R) continue;
-      e.state = 'sus'; e.stateT = 0; e.invest = true; e.lastX = x; e.lastZ = z; e.mark = '?'; e.wait2 = 0; e.path = null; n++;
+    const g = this.g, hit = this.willLure(x, z, R);
+    for (const e of hit) {
+      e.state = 'sus'; e.stateT = 0; e.invest = true; e.lastX = x; e.lastZ = z; e.mark = '?'; e.wait2 = 0; e.path = null;
     }
+    const n = hit.length;
     this.stats.lured += n; if (n) this._ev(why || 'lure', x, z, { n });
+    this._sig(why === 'lure' ? 'lure' : why === 'beacon' ? 'beacon' : why === 'slash' ? 'slash' : why === 'step' ? 'step' : 'noise', x, z, R, why || 'noise', hit);
+    if (g._watchLure) g._watchLure(why || 'noise', n, x, z);
     return n;
   }
-  noise(x, z, base, why) { return this._lure(x, z, base * this.g.diff.noise, why || 'noise'); }
+  _sig(kind, x, z, r, why, hit) {
+    if (this.signals.length >= 12) this.signals.shift();
+    this.signals.push({ kind, why, x, z, r, life: SIG_LIFE, max: SIG_LIFE, caught: hit, n: hit.length });
+  }
+  noise(x, z, base, why) { return this._lure(x, z, this.noiseR(base), why || 'noise'); }
+  /* 第八批：主角自己的脚步与斩击也发出响声判定（同一个 noise 通道） */
+  stepNoise(x, z) { return this.noise(x, z, STEP_NOISE, 'step'); }
+  slashNoise(x, z, heavy, ult) { return this.noise(x, z, ult ? ULT_NOISE : (heavy ? SLASH_HEAVY : SLASH_LIGHT), 'slash'); }
 
   // ---------------- 刀砍：砍树 / 砍竹 / 打翻箱子 ----------------
   /* 主角这一刀扫到的物件。返回打中了几件 */
@@ -193,6 +295,7 @@ export class Props {
     g.audio.sfx('slam'); g.cam.shake = Math.max(g.cam.shake, 0.5);
     g.fx.shock(p.x + f.dx * len * 0.5, p.z + f.dz * len * 0.5, 0.4, 2.6, 0.4, [0.6, 0.5, 0.4]);
     g.fx.puff(p.x + f.dx * len * 0.5, 0.4, p.z + f.dz * len * 0.5, 8, COL.dust, 3.4, 0.9, 1.4, 0.5);
+    if (g._watchEvent) g._watchEvent('fell', p.x, p.z);
     this.noise(p.x, p.z, 10, 'noise');
   }
 
@@ -251,6 +354,7 @@ export class Props {
     this._ev('fallen', p.x, p.z, { len: +(rect ? Math.max(rect.x1 - rect.x0, rect.z1 - rect.z0) : 0).toFixed(2), crushed, kind: p.kind });
     g.audio.sfx('slam'); g.cam.shake = Math.max(g.cam.shake, 0.35);
     g.fx.puff(p.x + f.dx * L * 0.5, 0.3, p.z + f.dz * L * 0.5, 6, COL.leaf, 2.6, 0.8, 1.2, 0.5);
+    if (g._watchEvent) g._watchEvent('topple', p.x, p.z);
     this.noise(p.x, p.z, 8, 'noise');
   }
 
@@ -269,7 +373,8 @@ export class Props {
     h.flint--; this.stats.flintUsed++; this.stats.beacons++;
     this.w.setBeacon(i, true); this.beaconT[i] = BEACON_T; this.beaconR[i] = BEACON_RELURE;
     g.reveal = true;   // 全图容器在小地图显形（本局有效）
-    const n = this._lure(b.x, b.z, BEACON_R * g.diff.lure, 'beacon');
+    if (g._watchEvent) g._watchEvent('beacon', b.x, b.z);
+    const n = this._lure(b.x, b.z, this.lureR(BEACON_R), 'beacon');
     g.audio.sfx('wind'); g.audio.sfx('boom'); g.gfx.flash = Math.max(g.gfx.flash, 0.3);
     g.ui.float('烽火', b.x, 4.2, b.z, 'perfect');
     this._ev('beacon', b.x, b.z, { site: b.site, lured: n, dur: BEACON_T });
@@ -281,7 +386,7 @@ export class Props {
     for (let i = 0; i < this.beaconT.length; i++) {
       if (this.beaconT[i] <= 0) continue;
       this.beaconT[i] -= dt; this.beaconR[i] -= dt;
-      if (this.beaconR[i] <= 0) { this.beaconR[i] = BEACON_RELURE; this._lure(B[i].x, B[i].z, BEACON_R * g.diff.lure, 'beacon'); }
+      if (this.beaconR[i] <= 0) { this.beaconR[i] = BEACON_RELURE; this._lure(B[i].x, B[i].z, this.lureR(BEACON_R), 'beacon'); }
       if (this.beaconT[i] <= 0) { this.w.setBeacon(i, false); this._ev('beaconOut', B[i].x, B[i].z, { site: B[i].site }); }
     }
   }
@@ -346,6 +451,7 @@ export class Props {
     g.ui.bagDirty = true; g.audio.sfx('block'); g.audio.sfx('hit', 2);
     g.fx.burst(p.x, 0.6, p.z, 14, COL.wood, 6, 0.4, 0.2); g.cam.shake = Math.max(g.cam.shake, 0.3);
     this._ev('smash', p.x, p.z, { kind: c.kind, got: got.length, lost: lost.length, lostV, gotV, full: full.length });
+    if (g._watchEvent) g._watchEvent('smash', p.x, p.z);
     this.noise(p.x, p.z, 12, 'noise');
     return true;
   }
@@ -374,6 +480,7 @@ export class Props {
     g.audio.sfx('block'); g.fx.puff(nx, 0.3, nz, 5, COL.dust, 2.4, 0.6, 0.9, 0.4);
     g.ui.float('掩体', nx, 1.9, nz, 'loot r1');
     this._ev('push', nx, nz, { kind: c.kind });
+    if (g._watchEvent) g._watchEvent('push', nx, nz);
     this.noise(nx, nz, 6, 'noise');
     return true;
   }
@@ -396,7 +503,8 @@ export class Props {
     g.audio.sfx('wind'); g.audio.sfx('boom'); g.gfx.flash = Math.max(g.gfx.flash, 0.35);
     g.ui.float('点火', p.x, 2.4, p.z, 'perfect');
     this._ev('ignite', p.x, p.z, { kind: p.type, dur });
-    const n = this._lure(p.x, p.z, 18 * g.diff.lure, 'lure');
+    if (g._watchEvent) g._watchEvent('fire', p.x, p.z);
+    const n = this._lure(p.x, p.z, this.lureR(18), 'lure');
     g._tip('fire', '火光会把附近的敌人引过来看：趁他们离岗，绕过去或动手');
     return true;
   }
@@ -404,7 +512,7 @@ export class Props {
     const g = this.g, h = g.hero;
     for (let i = this.fires.length - 1; i >= 0; i--) {
       const f = this.fires[i]; f.t += dt; f.tick -= dt; f.relure -= dt;
-      if (f.relure <= 0) { f.relure = 3; this._lure(f.x, f.z, 18 * g.diff.lure, 'lure'); }
+      if (f.relure <= 0) { f.relure = 3; this._lure(f.x, f.z, this.lureR(18), 'lure'); }
       if (f.tick <= 0) {
         f.tick = FIRE_TICK;
         for (const e of g.enemies) {
@@ -484,6 +592,58 @@ export class Props {
     this._trapTick(dt);
     this._fireTick(dt);
     this._beaconTick(dt);
+    // 第八批：信号圈计时 + 出手前预览 + 画可见判定层
+    for (let i = this.signals.length - 1; i >= 0; i--) { const s = this.signals[i]; s.life -= dt; if (s.life <= 0) this.signals.splice(i, 1); }
+    this._prevT -= dt;
+    if (this._prevT <= 0) { this._prevT = 0.08; this.previews = this.previewList(); }
+    this._drawRings();
+  }
+  /* 把「刚刚发出的判定圈」「会被惊动的人」「出手前预览圈」画到地面（同一张动态网格，容量固定）。
+     半径直接取 signals / previews 里的 r —— 和 _lure 判定是同一批数，不另算一份。 */
+  _drawRings() {
+    const geo = this.ringGeo; if (!geo) return;
+    const list = [], max = RING_MAX;
+    const push = (x, z, r, cr, cg, cb, fill, edge) => { if (list.length < max) list.push({ x, z, r, cr, cg, cb, fill, edge }); };
+    // 1) 刚刚发生的判定（越新越亮）
+    for (const s of this.signals) {
+      const k = Math.max(0, Math.min(1, s.life / s.max));
+      const col = s.kind === 'lure' ? [1.0, 0.58, 0.22] : s.kind === 'beacon' ? [1.0, 0.42, 0.18] : s.kind === 'slash' ? [0.65, 0.88, 1.0] : s.kind === 'step' ? [0.72, 0.82, 0.95] : [0.55, 0.86, 1.0];
+      push(s.x, s.z, s.r, col[0], col[1], col[2], 0.07 * k + 0.015, 0.62 * k + 0.12);
+      // 会被这一下引动的人：脚下一小圈暖色
+      for (const e of s.caught) push(e.x, e.z, 0.95, 1.0, 0.72, 0.3, 0.1, 0.7 * k + 0.15);
+    }
+    // 2) 出手前预览（脚步 / 斩击 / 身边物件）：青绿 = 不会惊动人，橙黄 = 会惊动
+    for (const p of this.previews) {
+      const hot = p.caught.length > 0;
+      const col = p.kind === 'step' ? [0.62, 0.76, 0.95] : hot ? [1.0, 0.62, 0.24] : [0.32, 0.95, 0.78];
+      const low = p.kind === 'step' ? 0.5 : 1;
+      push(p.x, p.z, p.r, col[0], col[1], col[2], 0.03 * low, 0.42 * low);
+      if (p.kind !== 'step' && p.kind !== 'slash') for (const e of p.caught) push(e.x, e.z, 0.8, 1.0, 0.66, 0.26, 0.05, 0.55);
+    }
+    if (!list.length) { geo.setDrawRange(0, 0); this.ringMesh.visible = false; return; }
+    const pos = this.ringPos, col = this.ringCol, N = RING_N, VPR = RING_VPR;
+    let vi = 0;
+    const put = (x, y, z, r, g, b, a) => { const i3 = vi * 3, i4 = vi * 4; pos[i3] = x; pos[i3 + 1] = y; pos[i3 + 2] = z; col[i4] = r; col[i4 + 1] = g; col[i4 + 2] = b; col[i4 + 3] = a; vi++; };
+    const Y = 0.075;
+    for (const q of list) {
+      const step = Math.PI * 2 / N, x = q.x, z = q.z, R = Math.max(0.2, q.r), Ri = R * 0.93;
+      for (let i = 0; i < N; i++) {   // 填充扇面
+        const a0 = i * step, a1 = (i + 1) * step;
+        put(x, Y, z, q.cr, q.cg, q.cb, q.fill);
+        put(x + Math.sin(a0) * R, Y, z + Math.cos(a0) * R, q.cr, q.cg, q.cb, q.fill * 0.8);
+        put(x + Math.sin(a1) * R, Y, z + Math.cos(a1) * R, q.cr, q.cg, q.cb, q.fill * 0.8);
+      }
+      for (let i = 0; i < N; i++) {   // 外沿描边带
+        const a0 = i * step, a1 = (i + 1) * step, s0 = Math.sin(a0), c0 = Math.cos(a0), s1 = Math.sin(a1), c1 = Math.cos(a1);
+        const ix0 = x + s0 * Ri, iz0 = z + c0 * Ri, ox0 = x + s0 * R, oz0 = z + c0 * R;
+        const ix1 = x + s1 * Ri, iz1 = z + c1 * Ri, ox1 = x + s1 * R, oz1 = z + c1 * R;
+        put(ix0, Y, iz0, q.cr, q.cg, q.cb, q.edge * 0.25); put(ox0, Y, oz0, q.cr, q.cg, q.cb, q.edge); put(ox1, Y, oz1, q.cr, q.cg, q.cb, q.edge);
+        put(ix0, Y, iz0, q.cr, q.cg, q.cb, q.edge * 0.25); put(ox1, Y, oz1, q.cr, q.cg, q.cb, q.edge); put(ix1, Y, iz1, q.cr, q.cg, q.cb, q.edge * 0.25);
+      }
+    }
+    geo.setDrawRange(0, vi);
+    geo.attributes.position.needsUpdate = true; geo.attributes.aCol.needsUpdate = true;
+    this.ringMesh.visible = true;
   }
   // 画火光（由 World.update 在贴地光斑的 begin / end 之间调用）
   // 第七批：所有火都画火苗 / 光晕 / 光斑；灯只有 8 个槽，按离主角远近分配给最近的几堆

@@ -167,6 +167,7 @@ export class UI {
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._cd = -1;
     this._fl = -1; this._pt = 0; this._pn = null; this._pu = null;   // 第六批：换局重置火折子显示与身边物件缓存
     this._qi = -1; this._ch = -1; this._bhp = -1; this._bpo = -1; this._bossOn = false; show($('boss'), false);
+    this._ak = '';   // 第八批：警戒 / 追兵提示
     this.floats.forEach((f) => f.el.remove()); this.floats.length = 0;
   }
   setPause(p) { this.paused = p; show($('pauseBox'), p); if (!p) this._disarm(); else this.input.use = false; }   // 第六批：暂停时清掉「用」，恢复后不会冷不丁推箱子 / 点火
@@ -349,9 +350,17 @@ export class UI {
   showResult(r) {
     const t = r.out ? '全身而退' : (r.why === 'dawn' ? '天亮被围' : r.why === 'quit' ? '弃刀而逃' : '身死');
     let h = '<div class="rs ' + (r.out ? 'win' : 'lose') + '"><div class="rt">' + t + '</div>';
+    // 第八批：潜行 / 强攻两套结算的评定与说明
+    if (r.out && r.title) {
+      const desc = r.route === 'stealth' ? '潜行 · 财货全价，潜行红利 +15%' : r.route === 'assault' ? '强攻 · 财货折价 30%，杀敌缴获 +¥6/人' : '见机行事 · 财货原价结算';
+      h += '<div class="rroute ' + (r.route || '') + '">评定 <b>' + r.title + '</b> · ' + desc + '</div>';
+    }
     h += '<div class="rstat">估值 <b>¥' + r.value + '</b> · 斩敌 <b>' + r.kills + '</b> · 搜刮 <b>' + r.looted + '</b> 处 · 用时 <b>' + fmt(r.time) + '</b></div>';
     if (r.out) {
       h += '<div class="rsub">行囊原样带回' + (r.usedToken ? ' · 寨主令已用掉' : '') + '</div><div class="rlist">' + r.got.map((id) => chip(id)).join('') + (r.got.length ? '' : '<span class="dim">这一趟空手而归</span>') + '</div>';
+      if (r.seized && r.seized.length) h += '<div class="rsub">被追兵截走 ' + r.seized.length + ' 件 / 估值 ¥' + r.seizedV + '：</div><div class="rlist">' + r.seized.map((id) => chip(id, '', 'lost')).join('') + '</div>';
+      if (r.bonus) h += '<div class="rsub">潜行红利 +¥' + r.bonus + '（已入账）</div>';
+      if (r.bounty) h += '<div class="rsub">杀敌缴获 +¥' + r.bounty + '（已入账）</div>';
     } else {
       h += '<div class="rsub">遗失 ' + r.lost.length + ' 件，身上只剩柴刀布衣</div><div class="rlist">' + r.lost.map((id) => chip(id, '', 'lost')).join('') + (r.lost.length ? '' : '<span class="dim">还好行囊是空的</span>') + '</div>';
     }
@@ -406,6 +415,19 @@ export class UI {
       $('bagInfo').innerHTML = '行囊 <b>' + bu + '</b> 格<br>估值 <b>¥' + g.stat.value + '</b> · 火折 <b>' + fl + '</b>';   // 第六批：火折子（点火用）
       $('useN').textContent = fl;
     }
+    // 第八批：警戒等级 + 撤离点开放后的追兵倒计时
+    const al = g.alarm, lv = al ? al.lv : 0;
+    let ax = '';
+    if (g.dir && g.state === 'raid' && g.raidT >= g.exOpenAt && g.dir.maxWaves > 0) {
+      if (g.dir.wave < g.dir.maxWaves && g.dir.nextAt > g.raidT) ax = ' · 追兵 ' + Math.ceil(g.dir.nextAt - g.raidT) + 's';
+      else if (g.dir.wave >= g.dir.maxWaves) ax = ' · 追兵已尽';
+    }
+    const ak = g.state === 'raid' ? (lv + '|' + ax) : 'off';
+    if (ak !== this._ak) {
+      this._ak = ak; const el = $('alarm');
+      if (ak === 'off') el.style.display = 'none';
+      else { el.style.display = 'block'; el.className = 'lv' + lv; el.innerHTML = '<i></i>警戒 ' + ['风平浪静', 'Ⅰ 起疑', 'Ⅱ 搜捕', 'Ⅲ 合围'][lv] + ax; }
+    }
     const cd = h.dashCdMax > 0 ? Math.round(h.dashCd / h.dashCdMax * 50) / 50 : 0;
     if (cd !== this._cd) { this._cd = cd; $('bDash').style.setProperty('--cd', cd); }
     // 内劲条 + 绝技键；「斩」键上的蓄力环
@@ -422,12 +444,16 @@ export class UI {
     // 第六批：身边能「用」的物件（箱子可推 / 竹丛可点 / 枯树要拿刀砍），和「搜」的提示合成一条
     this._pt -= rdt;
     if (this._pt <= 0) { this._pt = 0.1; this._pn = g.props && g.state === 'raid' ? g.props.nearest(h.x, h.z, 2.4) : null; }
-    const near = g.near, pn = this._pn, ns = (near ? near.kind + (near.lock ? 'L' : '') : '') + '|' + (pn ? pn.type + (pn.pushed ? 'P' : '') + (pn.state === 'stake' ? 'S' : '') : '');
+    const near = g.near, pn = this._pn;
+    const ph = g.props && g.props.previewHint && pn ? g.props.previewHint(pn) : null;
+    const ns = (near ? near.kind + (near.lock ? 'L' : '') : '') + '|' + (pn ? pn.type + (pn.pushed ? 'P' : '') + (pn.state === 'stake' ? 'S' : '') : '') + '|' + (ph ? ph.n : -1);
     if (ns !== this._ns) {
       this._ns = ns; $('bSearch').classList.toggle('on', !!near);
       const T = this._touchUI(), u = T ? '点「用」' : '按 C ';
       let t = near ? (T ? '点「搜」翻 ' : '按 E 翻 ') + CONT[near.kind].n : '';
       if (pn) t += (t ? ' · ' : '') + (pn.type === 'tree' ? '拿刀砍倒枯树：砸人、挡箭、挡视线' : pn.type === 'bamboo' ? (pn.state === 'stake' ? u + '点火引敌' : pn.state === 'fallen' ? u + '点火（烧掉倒竹）' : u + '点火引敌 · 轻砍成竹签阵 · 重击整丛放倒') : pn.pushed ? u + '点火（货会烧掉）' : u + '推走当掩体');
+      // 第八批：出手前就把「会惊动几个人」写清楚（与地面预览圈、_lure 判定同一份数据）
+      if (pn && ph) t += ' · ' + (ph.n > 0 ? '会惊动 ' + ph.n + ' 人' : '不会惊动附近的人');
       if (t && g.state === 'raid') this.hint(t, 2.5);
     }
     if (pn !== this._pu) { this._pu = pn; $('bUse').classList.toggle('on', !!pn && pn.type !== 'tree'); }
@@ -561,6 +587,12 @@ export class UI {
       const p = mp(b.x, b.z);
       c.fillStyle = b.on ? '#ff9a3c' : 'rgba(255,154,60,0.4)';
       c.beginPath(); c.arc(p.x, p.y, b.on ? 4.2 : 3, 0, 6.2832); c.fill();
+    }
+    // 第八批：警戒热区（最近一次惊动的位置，等级越高圈越大越红）
+    if (g.alarm && g.alarm.lv > 0) {
+      const p = mp(g.alarm.lastX, g.alarm.lastZ);
+      c.strokeStyle = g.alarm.lv >= 3 ? '#ff4a3a' : g.alarm.lv === 2 ? '#ff9a4a' : '#e8c060'; c.lineWidth = 1.5;
+      c.beginPath(); c.arc(p.x, p.y, 5 + g.alarm.lv * 2.4, 0, 6.2832); c.stroke();
     }
     // 第七批：点着烽火台之后，全图容器显形（本局有效）
     if (g.reveal) {

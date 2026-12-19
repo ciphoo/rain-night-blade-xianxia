@@ -45,6 +45,22 @@ const ULT_HIT_T = 0.3, ULT_DUR = 0.5, ULT_INV = 0.5;             // 绝技：起
 const mmss = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const DOWN_HITS = 3;                                             // 倒地期间最多再挨几下，超过就受身反扑
 const EX_OPEN_AT = 60;                                           // 接应的人多久到：撤离点在此之前不开
+// ---- 第八批：递进警戒（被看见要付账）----
+const ALARM_LV = [0, 1.0, 4.5, 10.0];                            // 警戒值 → Ⅰ 起疑 / Ⅱ 搜捕 / Ⅲ 合围
+const ALARM_NAME = ['风平浪静', 'Ⅰ 起疑', 'Ⅱ 搜捕', 'Ⅲ 合围'];
+const ALARM_DROP = [0, 0.6, 0.62, 0.62];                         // 回落迟滞：警戒值掉到本级门槛的这个比例以下才降级
+// ---- 第八批：压力导演（携赃引追）----
+const DIR_TIER = [0, 1.6, 3.0, 4.5, 5.8];                        // 压力分档：0 / 轻（一件货）/ 中（两三件）/ 重 / 极重（满袋硬货或大闹）
+const DIR_WAVES = [0, 1, 2, 2, 3];                               // 各档最多几波追兵
+const DIR_COMP = [
+  [],
+  [['bandit', 'bandit']],
+  [['bandit', 'bandit', 'archer'], ['bandit', 'archer', 'gunner']],
+  [['bandit', 'bandit', 'archer', 'shield'], ['bandit', 'archer', 'gunner', 'shield'], ['bandit', 'bandit', 'archer', 'gunner']],
+  [['bandit', 'bandit', 'archer', 'gunner', 'shield'], ['bandit', 'bandit', 'bandit', 'archer', 'gunner'], ['bandit', 'archer', 'gunner', 'shield', 'bandit']]
+];
+const DIR_GAP = [12, 12, 11, 9.5, 9];                            // 两波之间的间隔（秒）
+const DIR_DELAY = [5, 5.5, 4.5, 3.5, 3.0];                       // 撤离点开了之后多久来第一波
 const BOSS_POISE = 24, BOSS_STAGGER_T = 1.7;                     // 寨主架势：打空就露出破绽（连点出刀约 5 秒打空一次）
 const NIGHT_HEMI = new THREE.Color(0x4a6a8c), DAWN_HEMI = new THREE.Color(0xb49a86), NIGHT_FOG = new THREE.Color(0x0a1520), DAWN_FOG = new THREE.Color(0x3e3836);
 
@@ -61,6 +77,7 @@ export class Game {
     this.campMsg = ''; this.barkT = 0; this.spawn = { x: -32, z: 33 }; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
     this.raidNo = 0; this.tacT = 0; this.fetches = 0; this.patrol = null; this.fire = null; this.wave2T = 0; this.layout = null;
     this.reveal = false;   // 第七批：点着烽火台之后全图容器在小地图显形（每局由 props.reset() 重置）
+    this.alarm = this._mkAlarm(); this.dir = this._mkDir();   // 第八批：递进警戒 / 压力导演（每局在 _clearRaid 里清零）
     this._mkPools(); this._makeHero(); this._mkCones();
     this.props = new Props(this);          // 第六批：场景物件互动（树 / 竹 / 容器）
     this._parkHero();
@@ -73,7 +90,9 @@ export class Game {
     // 第五批：世界放大，敌人 28 → 53，池子同步放大（53 + 寨主 + 加派 5 + 增援 5 + 巡夜 2 = 66）
     // 第七批：世界再放大，敌人 53 → 81（岗位 81 + 「劫」加派 5 + 巡夜 2 = 88）；按各兵种上限预留：
     //   山贼 46+5+2 / 弓手 18+4 / 火铳 8+4 / 盾卫 8+2 / 寨主 1 = 99（实测见 logs/m_pool.log）
-    for (const [k, n] of [['bandit', 54], ['archer', 22], ['gunner', 12], ['shield', 10], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
+    // 第八批：压力导演最多加派 3 波 × 5 = 15 名追兵（含盾卫 / 火罐手 / 弓手），把各兵种余量一并预留：
+    //   山贼 54+12 / 弓手 22+6 / 火罐 12+4 / 盾卫 10+4 / 寨主 1 = 125（池内 + 在场恒为此数，不随局数漂）
+    for (const [k, n] of [['bandit', 66], ['archer', 28], ['gunner', 16], ['shield', 14], ['boss', 1]]) for (let i = 0; i < n; i++) this.pool[k].push(new Actor(this.lib, k));
     this.arrowGeo = new THREE.BoxGeometry(0.05, 0.05, 1.1);
     this.arrowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.5, 0.7) });
     this.arrowMatMine = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 2.0, 3.0) });
@@ -155,7 +174,10 @@ export class Game {
     this.enemies.push(e);
     return e;
   }
+  _mkAlarm() { return { lv: 0, x: 0, maxLv: 0, open: 0, kills: 0, fires: 0, loud: 0, lastT: -99, lastX: 0, lastZ: 0, invT: 0, invN: 0, huntT: 0, hunts: 0, heat: 0 }; }
+  _mkDir() { return { wave: 0, maxWaves: 0, spawned: 0, nextAt: -1, gap: 11, tier: 0, peak: 0, pressure: 0, log: [] }; }
   _clearRaid() {
+    this.alarm = this._mkAlarm(); this.dir = this._mkDir();
     for (const e of this.enemies) { if (e.trail) e.trail.dispose(); if (e.warn) this.fx.cancel(e.warn); this.gfx.scene.remove(e.P.P); e.P.clearOver(0); this.pool[e.kind].push(e.P); }
     this.enemies.length = 0;
     for (const s of this.shots) this._freeArrow(s); this.shots.length = 0;
@@ -254,20 +276,36 @@ export class Game {
     const m = this.meta, h = this.hero;
     this.state = out ? 'out' : 'dead'; this.stateT = 0; this.resultShown = false;
     const lost = this.bag.items.map((i) => i.id);
-    let usedToken = false;
-    if (out) { usedToken = !!this.bag.take('token'); flushBag(m, this.bag); m.st.out++; this.audio.music('m_ending'); this.audio.sfx('clear'); this.ui.banner('全身而退'); }   // 寨主令用掉：不带出局
+    let usedToken = false, settle = null;
+    if (out) {
+      usedToken = !!this.bag.take('token');
+      settle = this._settleRoute(m);   // 第八批：潜行 / 强攻两套结算（财货全价+潜行红利 / 财货折价 30%+缴获；不改存档字段）
+      flushBag(m, this.bag); m.st.out++; this.audio.music('m_ending'); this.audio.sfx('clear'); this.ui.banner('全身而退');
+    }   // 寨主令用掉：不带出局
     else {
       m.bag = []; m.equip = { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }; m.st.dead++;
       this.bag = new Bag(6, rowsOf(m));
       if (h.state !== 'dead') { h.state = 'dead'; h.P.play('Death01', { loop: false, fade: 0.06 }); }
       this.gfx.whiteFlash = 0.3; this.audio.music('m_dead'); this.audio.sfx('dead'); this.ui.banner(why === 'dawn' ? '天亮被围' : '身死');
     }
-    m.st.raids++; m.st.kills += this.stat.kills; m.st.best = Math.max(m.st.best, out ? this.stat.value : 0);
+    const seizedV = settle ? settle.seizedV : 0;
+    const outVal = Math.max(0, this.stat.value - seizedV);
+    m.st.raids++; m.st.kills += this.stat.kills; m.st.best = Math.max(m.st.best, out ? outVal : 0);
     saveMeta(m);
     // 压轴：这一趟最值钱的那件财货，结算页「全部变卖」时卖价 +25%
-    const got = usedToken ? this.got.filter((id) => id !== 'token') : this.got.slice();
+    const rem = {}; if (settle) for (const id of settle.seized) rem[id] = (rem[id] || 0) + 1;
+    const got = [];
+    for (const id of this.got) {
+      if (usedToken && id === 'token') continue;
+      if (rem[id] > 0) { rem[id]--; continue; }
+      got.push(id);
+    }
     let fin = null; for (const it of this.bag.items) { const d = ITEMS[it.id]; if (d && d.c === 'val' && (!fin || d.v > ITEMS[fin].v)) fin = it.id; }   // 按此刻行囊里最值钱的那件算（丢掉的、换掉的不算）
-    this.result = { out, why: why || '', value: this.stat.value, kills: this.stat.kills, looted: this.stat.looted, time: this.raidT, got, lost: out ? [] : lost, usedToken, finale: out ? fin : null };
+    this.result = {
+      out, why: why || '', value: out ? outVal : this.stat.value, kills: this.stat.kills, looted: this.stat.looted, time: this.raidT, got, lost: out ? [] : lost, usedToken, finale: out ? fin : null,
+      route: settle ? settle.route : '', title: settle ? settle.title : '', bonus: settle ? settle.bonus : 0, bounty: settle ? settle.bounty : 0,
+      seized: settle ? settle.seized : [], seizedV, cargoV: settle ? settle.cargoV : 0
+    };
     for (const e of this.enemies) if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
     this.ui.bagDirty = true;
   }
@@ -315,6 +353,7 @@ export class Game {
       if (this.fire) { const F = this.fire; if (!F.done && this.raidT >= F.t) this._startFire(); else if (F.on) { F.left -= dt; if (F.left <= 0) { F.on = false; this.world.fire.on = false; this.world.fireLight.intensity = 0; } } }
       this._dawn(clamp(1 - tl / 150, 0, 1));
       if (tl <= 0) { this.timeLeft = 0; this._end(false, 'dawn'); }
+      this._watchTick(dt);   // 第八批：警戒升级 / 压力导演（只在 raid 中推进）
       this._aim();
     }
     this._hero(this.hdt, rdt);
@@ -392,7 +431,7 @@ export class Game {
         h.moveK = lerp(h.moveK, il, 1 - Math.exp(-12 * dt));
         h.P.play('Jog_Fwd_Loop', { speed: 1.25 + 0.25 * h.moveK, fade: 0.1 });
         h.stepT += dt * h.moveK;
-        if (h.stepT > 0.32) { h.stepT = 0; this.audio.sfx('step'); this.fx.burst(h.x, 0.08, h.z, 2, [0.45, 0.55, 0.7], 1.4, 0.25, 0.1, 6); }
+        if (h.stepT > 0.32) { h.stepT = 0; this.audio.sfx('step'); this.fx.burst(h.x, 0.08, h.z, 2, [0.45, 0.55, 0.7], 1.4, 0.25, 0.1, 6); if (this.props && this.props.stepNoise) this.props.stepNoise(h.x, h.z); }
         if (h.buf > 0) this._startAtk(wx, wz, has);
         break;
       }
@@ -542,6 +581,7 @@ export class Game {
     }
     this.audio.sfx('ultCut'); this.slow = Math.max(this.slow, ULT_SLOW);
     this.props.blast(h.x, h.z, ULT_R);   // 第六批：绝技范围内的树 / 竹丛 / 箱子一并处理
+    if (this.props.slashNoise) this.props.slashNoise(h.x, h.z, true, true);   // 第八批：绝技也有更大的响声判定（6 米）
     this.fx.shock(h.x, h.z, 1.0, ULT_R + 0.6, 0.3, [0.8, 0.95, 1.0]);
     for (let i = 0; i < 6; i++) { const a = h.yaw + i * Math.PI / 3; this.fx.slash(h.x + Math.sin(a) * 1.2, 1.15, h.z + Math.cos(a) * 1.2, a, ULT_R * 0.8, i % 2 ? -1 : 1, i % 2 ? 0.3 : -0.3, [0.7, 0.9, 1.0], 0.28); }
     if (n) { this.stop = Math.max(this.stop, 0.12); this.cam.shake = Math.max(this.cam.shake, 0.6); }
@@ -626,6 +666,8 @@ export class Game {
     }
     // 第六批：这一刀扫到的树 / 竹丛 / 箱子（重击才能打翻箱子）
     this.props.hit(h.x, h.z, h.yaw, reach, half, heavy);
+    // 第八批：挥刀本身也有响声判定（轻斩 2.8 / 重斩 3.8 米 × 难度噪声倍率）
+    if (this.props.slashNoise) this.props.slashNoise(h.x, h.z, heavy, false);
   }
 
   // ---------------- 打击感 ----------------
@@ -731,6 +773,11 @@ export class Game {
     e.dead = true; e.deadT = 0; e.down = false; e.trailOn = false; e.mark = '';
     if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
     this.stat.kills++;
+    if (this.alarm) {
+      const a = this.alarm; a.kills++;
+      if (e.alert) { this._alarmAdd(0.2, e.x, e.z, 'kill'); a.heat = Math.min(9, a.heat + 0.25); }
+      else { this._alarmAdd(0.05, e.x, e.z, 'kill'); a.heat = Math.min(9, a.heat + 0.12); }
+    }
     e.P.clearOver(0.05);
     e.P.play(heavy || Math.random() < 0.5 ? 'Hit_Knockback' : 'Death01', { loop: false, fade: 0.05, speed: heavy ? 1.2 : 1 });
     this.fx.puff(e.x, 1.0 * e.scale, e.z, 6, COL.ink, 2.6, 0.7, 0.9, 0.6);
@@ -781,9 +828,16 @@ export class Game {
     if (e.alert || e.dead) return;
     e.alert = true; e.see = 1; e.lostT = 0; e.lastX = this.hero.x; e.lastZ = this.hero.z; e.path = null; e.mark = '!'; e.wait2 = 0;
     if (e.state === 'patrol' || e.state === 'sus' || e.state === 'search') { e.state = 'chase'; e.stateT = 0; }
+    // 第八批：被看见 / 被喊醒都会推高警戒值；喊人半径随警戒等级从 9 米放大到 15 米
+    const a = this.alarm;
+    if (a) {
+      if (!quiet) { a.open++; this._alarmAdd(e.kind === 'boss' ? 3.0 : 2.0, e.x, e.z, 'seen'); a.heat = Math.min(9, a.heat + 0.9); }
+      else { this._alarmAdd(0.3, e.x, e.z, 'shout'); a.heat = Math.min(9, a.heat + 0.3); }
+    }
     if (!quiet) {
       this.ui.float('!', e.x, 2.5 * e.scale, e.z, 'alert'); this.audio.sfx('drum'); this._bark('bark1');
-      for (const o of this.enemies) if (!o.dead && !o.alert && o !== e && Math.hypot(o.x - e.x, o.z - e.z) < 9) o.shout = 0.45 + Math.random() * 0.35;
+      const sr = 9 + 2 * (a ? a.lv : 0);
+      for (const o of this.enemies) if (!o.dead && !o.alert && o !== e && Math.hypot(o.x - e.x, o.z - e.z) < sr) o.shout = 0.45 + Math.random() * 0.35;
     } else e.flankFirst = 1.6 + Math.random() * 0.8;   // 被同伴喊醒的：先从侧翼绕一下再上
     if (e.kind === 'boss') { this.ui.banner('黑风寨主'); this.audio.music('m_boss'); this.audio.sfx('roar'); }
   }
@@ -850,7 +904,7 @@ export class Game {
       let v = 0;
       if (vis && d < R) { const a = Math.abs(angDiff(e.yaw, toYaw)); if (a < 1.05 || d < 2.2) v = 1; else if (a < 2.0) v = 0.4; }
       if (v > 0) {
-        e.see += lerp(3.4, 0.5, d / R) * v * dt * (h.state === 'dash' ? 1.5 : 1) * this.stats.notice; e.lastX = h.x; e.lastZ = h.z;
+        e.see += lerp(3.4, 0.5, d / R) * v * dt * (h.state === 'dash' ? 1.5 : 1) * this.stats.notice * (1 + 0.12 * this.alarm.lv); e.lastX = h.x; e.lastZ = h.z;
         if (e.see > 0.45 && e.state === 'patrol') { e.state = 'sus'; e.stateT = 0; e.mark = '?'; e.wait2 = 0; this.audio.sfx('glint'); }
       } else e.see = Math.max(0, e.see - dt * 0.4);
       if (e.see >= 1) this._alert(e);
@@ -1354,6 +1408,166 @@ export class Game {
     c.done = !c.left.length; if (!c.isCorpse && c.done) this.world.openContainer(c);
     this.ui.hint('换下 ' + ITEMS[old].n + '，换上 ' + ITEMS[id].n, 1.8); this.audio.sfx('pickup'); this.ui.bagDirty = true;
     return true;
+  }
+
+  // ---------------- 第八批：两套结算（潜行 / 强攻） ----------------
+  /* 行囊里财货的估值（只算 c==='val'；爆破/烧掉的货不在行囊里，不算）。也用来算导演的「携赃」分。 */
+  _bagVal() { let v = 0; for (const it of this.bag.items) { const d = ITEMS[it.id]; if (d && d.c === 'val') v += d.v; } return v; }
+  /* 潜行：整局没被看见（open=0）且警戒没到Ⅱ；强攻：被看见 ≥2 次 / 警戒到Ⅱ / 被看见后杀了不少；其余见机行事。
+     潜行 → 财货全价 + 潜行红利 15% 直接入账；强攻 → 撤离时被追兵截走约 30% 财货估值 + 少量杀敌缴获入账。 */
+  _settleRoute(m) {
+    const a = this.alarm, res = { route: 'mixed', title: '见机行事', bonus: 0, bounty: 0, seized: [], seizedV: 0, cargoV: 0 };
+    const vals = [];
+    for (const it of this.bag.items) { const d = ITEMS[it.id]; if (d && d.c === 'val') { vals.push({ it, id: it.id, v: d.v }); res.cargoV += d.v; } }
+    const stealth = a.open === 0 && a.maxLv <= 1;
+    const assault = !stealth && (a.open >= 2 || a.maxLv >= 2 || (a.open >= 1 && this.stat.kills >= 3));
+    if (stealth) {
+      res.route = 'stealth'; res.title = '夜行无声';
+      res.bonus = Math.round(res.cargoV * 0.15);
+      if (res.bonus) m.silver += res.bonus;
+    } else if (assault) {
+      res.route = 'assault'; res.title = '血路杀出';
+      const need = Math.round(res.cargoV * 0.30);
+      vals.sort((p, q) => q.v - p.v || q.it.y - p.it.y || q.it.x - p.it.x);
+      for (const q of vals) {
+        if (res.seizedV >= need) break;
+        const i = this.bag.items.indexOf(q.it); if (i < 0) continue;
+        this.bag.items.splice(i, 1); res.seized.push(q.id); res.seizedV += q.v;
+      }
+      res.bounty = Math.min(150, this.stat.kills * 6);
+      if (res.bounty) m.silver += res.bounty;
+    }
+    return res;
+  }
+
+  // ---------------- 第八批：递进警戒（被看见要付账） ----------------
+  _alarmAdd(v, x, z, why) {
+    const a = this.alarm; if (!a) return;
+    a.x = Math.min(24, a.x + v); a.lastT = this.raidT;
+    if (x !== undefined && x !== null) { a.lastX = x; a.lastZ = z; }
+    this._alarmLevel(why);
+  }
+  _alarmLevel(why) {
+    const a = this.alarm; if (!a) return;
+    let nl = a.x >= ALARM_LV[3] ? 3 : a.x >= ALARM_LV[2] ? 2 : a.x >= ALARM_LV[1] ? 1 : 0;
+    if (nl < a.lv && a.x >= ALARM_LV[a.lv] * ALARM_DROP[a.lv]) nl = a.lv;   // 回落迟滞
+    if (nl === a.lv) return;
+    const old = a.lv; a.lv = nl;
+    if (nl > old) {
+      a.invT = Math.max(2.5, 4.5 - nl * 0.5);
+      if (nl > a.maxLv) a.maxLv = nl;
+      if (this.state === 'raid' && this.hero) this.ui.float('警戒 ' + ALARM_NAME[nl], this.hero.x, 2.7, this.hero.z, 'alert');
+      if (nl >= 2) this.audio.sfx('drum');
+      this._tip('alarm', '被看见会升级警戒：来查岗的人更多、眼线更利；强攻带出的货会被折价。无声带走才拿全价');
+    }
+  }
+  _watchLure(why, n, x, z) {
+    if (!n || this.state !== 'raid' || !this.alarm) return;
+    const a = this.alarm;
+    if (why === 'lure' || why === 'beacon') { a.heat = Math.min(9, a.heat + 0.25 * Math.min(n, 2)); if (why === 'lure') this._alarmAdd(0.06, x, z, 'lure'); }
+    else if (why === 'noise') { this._alarmAdd(0.05 * Math.min(n, 3), x, z, 'noise'); a.heat = Math.min(9, a.heat + 0.15 * Math.min(n, 2)); }
+    else a.heat = Math.min(9, a.heat + 0.06 * Math.min(n, 2));   // 脚步 / 斩击真引动了人才加一点点热度
+  }
+  _watchEvent(type, x, z) {
+    if (this.state !== 'raid' || !this.alarm) return;
+    const a = this.alarm;
+    if (type === 'fire') { a.fires++; this._alarmAdd(0.9, x, z, 'fire'); a.heat = Math.min(9, a.heat + 0.9); }
+    else if (type === 'beacon') { a.fires++; this._alarmAdd(1.5, x, z, 'beacon'); a.heat = Math.min(9, a.heat + 1.4); }
+    else if (type === 'smash') { this._alarmAdd(0.25, x, z, 'smash'); a.heat = Math.min(9, a.heat + 0.3); }
+    else if (type === 'fell' || type === 'topple') { this._alarmAdd(0.2, x, z, type); a.heat = Math.min(9, a.heat + 0.25); }
+    else if (type === 'push') { this._alarmAdd(0.1, x, z, 'push'); a.heat = Math.min(9, a.heat + 0.15); }
+  }
+  _alarmInvestigate() {
+    const a = this.alarm; if (!a || a.lv <= 0) return 0;
+    const R = 20 + 3 * a.lv, maxN = a.lv + 1; let n = 0;
+    for (const e of this.enemies) {
+      if (n >= maxN) break;
+      if (e.dead || e.alert || e.kind === 'boss') continue;
+      if (e.state === 'sus' && e.invest) continue;
+      if (Math.hypot(e.x - a.lastX, e.z - a.lastZ) > R) continue;
+      e.state = 'sus'; e.stateT = 0; e.invest = true; e.lastX = a.lastX; e.lastZ = a.lastZ; e.mark = '?'; e.wait2 = 0; e.path = null; n++;
+    }
+    a.invN += n; return n;
+  }
+  _watchTick(dt) {
+    const a = this.alarm; if (!a) return;
+    a.heat = Math.max(0, a.heat - dt * 0.11);   // 热度是「最近行为」：打完 / 闹完停下来，几十秒就退下去
+    let anyAlert = false;
+    for (const e of this.enemies) if (!e.dead && e.alert) { anyAlert = true; break; }
+    if (!anyAlert && a.x > 0 && this.raidT - a.lastT > 10) { a.x = Math.max(0, a.x - dt * 0.18); this._alarmLevel('cool'); }
+    else if (a.x > 0 && this.raidT - a.lastT > 6) { a.x = Math.max(0, a.x - dt * 0.05); this._alarmLevel('cool'); }
+    if (a.lv > 0) {
+      a.invT -= dt;
+      // 查岗 / 搜捕：升级当下马上派一队；之后只在「眼下没有正在追你的人」时才隔一阵再派人来（正在被追时已经够热闹了，不叠人）
+      if (a.invT <= 0 && !anyAlert) { a.invT = Math.max(7, 13 - a.lv * 2); this._alarmInvestigate(); }
+    } else a.invT = 0;
+    if (a.lv >= 3 && a.hunts < 2) {
+      a.huntT -= dt;
+      if (a.huntT <= 0) { a.huntT = 15; const made = this._spawnHunt(['bandit', 'bandit'], 'hunt'); if (made.length) a.hunts++; }
+    }
+    this._directorTick(dt);
+  }
+
+  // ---------------- 第八批：压力导演（携赃引追） ----------------
+  _pressure() { const a = this.alarm; return this._bagVal() / 500 + (a ? a.heat * 0.2 + a.lv * 0.45 : 0); }
+  _huntSpots(n) {
+    const h = this.hero, LIM = WALK - 2.4, cands = [];
+    const inB = (x, z) => Math.abs(x) <= LIM && Math.abs(z) <= LIM && this.world.nav.walk(x, z);
+    const push = (x, z) => { if (cands.length >= n || cands.some((c) => Math.hypot(c.x - x, c.z - z) < 2.2)) return; cands.push({ x, z }); };
+    // 1) 首选 15–23 米外、视线被挡住的暗处（看不到是从哪来的）
+    for (let i = 0; i < 180 && cands.length < n; i++) {
+      const a = Math.random() * TAU, r = rnd(15, 23), x = h.x + Math.sin(a) * r, z = h.z + Math.cos(a) * r;
+      if (inB(x, z) && Math.hypot(x - h.x, z - h.z) > 13 && !this.world.sightClear(x, z, h.x, h.z)) push(x, z);
+    }
+    // 2) 空地 / 视野开阔时退一步：18–30 米内任意可走点（仍然要跑几秒才到，不会贴脸刷）
+    for (let i = 0; i < 120 && cands.length < n; i++) {
+      const a = Math.random() * TAU, r = rnd(18, 30), x = h.x + Math.sin(a) * r, z = h.z + Math.cos(a) * r;
+      if (inB(x, z) && Math.hypot(x - h.x, z - h.z) > 16) push(x, z);
+    }
+    // 3) 兜底：全图 >18 米的可走点
+    for (let i = 0; i < 120 && cands.length < n; i++) {
+      const x = -LIM + Math.random() * LIM * 2, z = -LIM + Math.random() * LIM * 2;
+      if (inB(x, z) && Math.hypot(x - h.x, z - h.z) > 18) push(x, z);
+    }
+    return cands;
+  }
+  /* 从暗处刷一队警觉、直奔主角的追兵（复用 _spawn + 现有 chase，不改 AI 状态机）。
+     池子只剩 <2 时不再现建 Actor（换刀客或跳过）—— 对象池长度跨局恒定。 */
+  _spawnHunt(kinds, why) {
+    const h = this.hero, spots = this._huntSpots(kinds.length), made = [];
+    if (!spots.length) return made;
+    for (let i = 0; i < spots.length && i < kinds.length; i++) {
+      let k = kinds[i];
+      if (this.pool[k].length < 2) { if (k !== 'bandit' && this.pool.bandit.length >= 2) k = 'bandit'; else continue; }
+      const c = spots[i], e = this._spawn(k, c.x, c.z, [[c.x, c.z]], 0);
+      e.hunt = true; e.huntT = 0; e.alert = true; e.state = 'chase'; e.stateT = 0; e.mark = '!'; e.lastX = h.x; e.lastZ = h.z; e.cd = 0.5; e.shout = 0;
+      made.push(k);
+    }
+    if (made.length) {
+      this.ui.float(why === 'hunt' ? '合围 · 追兵' : '追兵赶到', h.x, 2.9, h.z, 'alert');
+      this.audio.sfx('drum'); this._bark('bark6', 0.85);
+    }
+    return made;
+  }
+  _directorTick(dt) {
+    const d = this.dir; if (!d || this.state !== 'raid') return;
+    const P = this._pressure(); d.pressure = P;
+    if (P > d.peak) d.peak = P;
+    if (this.raidT < this.exOpenAt) return;
+    const tier = P >= DIR_TIER[4] ? 4 : P >= DIR_TIER[3] ? 3 : P >= DIR_TIER[2] ? 2 : P >= DIR_TIER[1] ? 1 : 0;
+    if (tier <= 0) return;
+    if (d.maxWaves === 0) { d.tier = tier; d.maxWaves = DIR_WAVES[tier]; d.gap = DIR_GAP[tier]; d.nextAt = this.raidT + DIR_DELAY[tier]; }
+    else if (tier > d.tier) { d.tier = tier; d.maxWaves = Math.max(d.maxWaves, DIR_WAVES[tier]); d.gap = DIR_GAP[tier]; }
+    if (d.wave >= d.maxWaves) return;
+    if (this.raidT < d.nextAt) return;
+    const comp = DIR_COMP[d.tier][d.wave % DIR_COMP[d.tier].length];
+    const made = this._spawnHunt(comp, 'dir');
+    d.wave++; d.spawned += made.length;
+    d.nextAt = d.wave >= d.maxWaves ? -1 : this.raidT + d.gap;
+    d.log.push({ t: +this.raidT.toFixed(1), wave: d.wave, tier: d.tier, pressure: +P.toFixed(2), kinds: made });
+    this.ui.banner(d.wave === 1 ? '追兵已至' : '追兵再至');
+    this.ui.hint('携赃引追兵：第 ' + d.wave + ' 波（压力 ' + P.toFixed(1) + '）—— 带得越多、闹得越大，来得越多越强', 3);
+    this.audio.sfx('drum');
   }
 
   // ---------------- 撤离 / 增援 ----------------

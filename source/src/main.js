@@ -98,6 +98,16 @@ window.__G = {
     canvas: () => Object.assign({}, CANVAS), vp: () => Object.assign({}, VP),
     view: () => { const c = gfx.camera; return c.view ? { enabled: c.view.enabled, fullW: c.view.fullWidth, fullH: c.view.fullHeight, x: c.view.offsetX, y: c.view.offsetY, w: c.view.width, h: c.view.height } : null; }
   },
+  // 第八批：警戒 / 压力导演 / 可见判定层的只读观测（实测用）
+  B8: {
+    alarm: () => Object.assign({}, game.alarm),
+    dir: () => ({ wave: game.dir.wave, maxWaves: game.dir.maxWaves, spawned: game.dir.spawned, nextAt: game.dir.nextAt, gap: game.dir.gap, tier: game.dir.tier, peak: game.dir.peak, pressure: game.dir.pressure, log: game.dir.log.slice() }),
+    pressure: () => game._pressure(),
+    bagVal: () => game._bagVal(),
+    previews: () => game.props.previewList().map((p) => ({ kind: p.kind, action: p.action, x: p.x, z: p.z, r: p.r, n: p.caught.length, caught: p.caught.map((e) => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), kind: e.kind })) })),
+    signals: () => game.props.signals.map((s) => ({ kind: s.kind, why: s.why, x: +s.x.toFixed(2), z: +s.z.toFixed(2), r: +s.r.toFixed(2), life: +s.life.toFixed(2), n: s.n, caught: s.caught.map((e) => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), kind: e.kind, state: e.state, invest: !!e.invest })) })),
+    rings: () => game.props.ringMesh ? { vis: game.props.ringMesh.visible, draw: game.props.ringGeo.drawRange.count, signals: game.props.signals.length, previews: game.props.previews.length } : null
+  },
   snap: () => { tick(0.016); return canvas.toDataURL('image/jpeg', 0.92); },
   step: (dt) => logic(dt),
   sim: (sec, step) => { const s = step || 1 / 60, n = Math.round(sec / s); for (let i = 0; i < n; i++) logic(s); return game.state; }

@@ -42,6 +42,11 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 @keyframes zone{0%{opacity:0}12%{opacity:1}75%{opacity:1}100%{opacity:0}}
 #bagInfo{position:absolute;left:calc(14px + var(--safe-l, env(safe-area-inset-left)));top:calc(56px + var(--safe-t, env(safe-area-inset-top)));font-size:13px;letter-spacing:1px;color:#e8dcc0;text-shadow:0 1px 3px #000;line-height:1.6}
 #bagInfo b{color:var(--gold);font-weight:400}
+#alarm{position:absolute;left:calc(14px + var(--safe-l, env(safe-area-inset-left)));top:calc(106px + var(--safe-t, env(safe-area-inset-top)));font-size:12px;letter-spacing:1px;color:#cfc6b0;text-shadow:0 1px 3px #000;padding:2px 8px 2px 8px;border-left:2px solid #6f8fa0;background:rgba(5,7,13,.5);white-space:nowrap}
+#alarm i{display:inline-block;width:6px;height:6px;border-radius:50%;background:#6f8fa0;margin-right:6px;vertical-align:1px}
+#alarm.lv1{border-left-color:#e8c060;color:#f0e2b8}#alarm.lv1 i{background:#e8c060}
+#alarm.lv2{border-left-color:#ff9a4a;color:#ffd2b0}#alarm.lv2 i{background:#ff9a4a}
+#alarm.lv3{border-left-color:#ff4a3a;color:#fff;box-shadow:0 0 10px rgba(255,74,58,.45)}#alarm.lv3 i{background:#ff4a3a;animation:pulse .7s infinite}
 #mini{position:absolute;right:calc(12px + var(--safe-r, env(safe-area-inset-right)));top:calc(10px + var(--safe-t, env(safe-area-inset-top)));width:132px;height:132px;opacity:.94}
 #pause{position:absolute;right:calc(152px + var(--safe-r, env(safe-area-inset-right)));top:calc(10px + var(--safe-t, env(safe-area-inset-top)));width:32px;height:32px;border:1px solid rgba(255,255,255,.3);background:rgba(8,12,20,.5);font-size:13px;line-height:1;padding:0}
 #prog{position:absolute;left:50%;bottom:calc(27vh + var(--safe-b, env(safe-area-inset-bottom)));transform:translateX(-50%);width:min(60vw,300px);text-align:center}
@@ -211,6 +216,10 @@ em.hot,em.slow{font-style:normal;font-size:11px;margin-left:6px;letter-spacing:1
 .bpSwap{margin-top:12px;padding:10px;background:rgba(10,14,22,.7);border:1px dashed rgba(232,201,138,.45)}
 .bpSwap .stash{margin-top:8px}
 .rfin{font-size:12px;color:var(--gold);margin-top:10px;letter-spacing:1px}
+.rroute{font-size:13px;color:#cfc6b0;margin:10px 0 4px;letter-spacing:.12em;padding:6px 10px;border-left:2px solid #6f8fa0;background:rgba(10,14,22,.5);text-align:left}
+.rroute b{color:#f4e2b0;font-weight:400;font-size:15px;letter-spacing:.2em}
+.rroute.stealth{border-left-color:#5fd0a0}.rroute.stealth b{color:#9cf0c8}
+.rroute.assault{border-left-color:#ff6a50}.rroute.assault b{color:#ffb6a0}
 
 /* ---------- 结算 / 暂停 ---------- */
 #result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:auto;background:rgba(5,7,13,.74)}
@@ -256,6 +265,7 @@ em.hot,em.slow{font-style:normal;font-size:11px;margin-left:6px;letter-spacing:1
     </div></div>
     <div id="clock"><small>天亮</small><span id="clockTxt">0:00</span></div>
     <div id="bagInfo"></div>
+    <div id="alarm"></div>
     <div id="zone"></div>
     <canvas id="mini" width="264" height="264"></canvas>
     <button id="pause">‖</button>
