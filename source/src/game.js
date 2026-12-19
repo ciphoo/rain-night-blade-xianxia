@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Actor, HERO_ATK, HERO_HEAVY, EK } from './actors.js';
 import { Trail, Stains } from './fx.js';
 import { RIGHT, FWD } from './iso.js';
-import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter } from './items.js';
+import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter, kitOf, upgradeBld, setKit } from './items.js';
 import { CONT, START, FORT_Z } from './map.js';
 import { genLayout, ZONE_K, zoneOf, WALK } from './layout.js';
 import { Props } from './objects.js';
@@ -72,7 +72,8 @@ export class Game {
     this.focus = new THREE.Vector3(START.x, 0, START.z); this._v = new THREE.Vector3(); this.aimX = 0; this.aimZ = 0;
     this.input = ui.input;                       // 真实输入通道（键盘 / 摇杆 / 按钮都写到这里）
     this.diff = DIFF[1]; this.enemies = []; this.containers = []; this.shots = []; this.pots = []; this.got = [];
-    this.stat = { kills: 0, looted: 0, value: 0, hurt: 0 }; this.timeLeft = 0; this.raidT = 0; this.exT = 0; this.ex = null; this.near = null;
+    this.stat = { kills: 0, looted: 0, value: 0, hurt: 0, boss: 0 }; this.timeLeft = 0; this.raidT = 0; this.exT = 0; this.ex = null; this.near = null;
+    this.kitUsed = ''; this.kitPre = {}; this.scout = false; this.reviveUsed = false;   // 第九批：本局行装 / 望楼踩点 / 药庐回春
     this.thunderT = 9; this.thunderSfx = 0; this.result = null; this.resultShown = false; this.tips = {};
     this.campMsg = ''; this.barkT = 0; this.spawn = { x: -32, z: 33 }; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
     this.raidNo = 0; this.tacT = 0; this.fetches = 0; this.patrol = null; this.fire = null; this.wave2T = 0; this.layout = null;
@@ -178,6 +179,7 @@ export class Game {
   _mkDir() { return { wave: 0, maxWaves: 0, spawned: 0, nextAt: -1, gap: 11, tier: 0, peak: 0, pressure: 0, log: [] }; }
   _clearRaid() {
     this.alarm = this._mkAlarm(); this.dir = this._mkDir();
+    this.kitUsed = ''; this.kitPre = {}; this.scout = false; this.reviveUsed = false;
     for (const e of this.enemies) { if (e.trail) e.trail.dispose(); if (e.warn) this.fx.cancel(e.warn); this.gfx.scene.remove(e.P.P); e.P.clearOver(0); this.pool[e.kind].push(e.P); }
     this.enemies.length = 0;
     for (const s of this.shots) this._freeArrow(s); this.shots.length = 0;
@@ -210,6 +212,8 @@ export class Game {
     else if (name === 'respec') { const r = respecTalents(m); ok = r === true; if (!ok) this.campMsg = r; }
     else if (name === 'lim') ok = buyLimited(m, a);
     else if (name === 'barter') ok = barter(m, a, b);
+    else if (name === 'bld') ok = upgradeBld(m, a);
+    else if (name === 'kit') ok = setKit(m, a);
     else if (name === 'reset') { this.meta = resetMeta(); ok = true; }
     saveMeta(this.meta); this.stats = statsOf(this.meta); this.bag = bagOf(this.meta);
     this.audio.sfx(ok ? 'pickup' : 'block');
@@ -231,8 +235,11 @@ export class Game {
     this.stats = statsOf(m); this.bag = bagOf(m);
     this._clearRaid();
     // 打点接应：掏钱让接应的人早点到（¥300 → 35 秒，¥600 → 15 秒；默认 60 秒）
+    // 第九批：望楼二阶「暗桩」——每局固定 15 秒到，且不再收打点的钱
+    const bld = m.bld || { watch: 0, fire: 0, vault: 0, clinic: 0 };
     const bribe = opt && opt.bribe ? +opt.bribe : 0;
-    if ((bribe === 300 || bribe === 600) && m.silver >= bribe) { m.silver -= bribe; saveMeta(m); this.exOpenAt = bribe === 600 ? 15 : 35; } else this.exOpenAt = EX_OPEN_AT;
+    if (bld.watch >= 2) this.exOpenAt = 15;
+    else if ((bribe === 300 || bribe === 600) && m.silver >= bribe) { m.silver -= bribe; saveMeta(m); this.exOpenAt = bribe === 600 ? 15 : 35; } else this.exOpenAt = EX_OPEN_AT;
     // 每局布局：今夜开哪个撤离点由第一下随机数决定（与第二批口径一致），其余全部来自布局种子。
     // 种子再掺上局数：即使随机数被固定（测试里就是这么做的），连开几局也不是同一张图
     const openId = Math.random() < 0.5 ? 'east' : 'west';
@@ -257,19 +264,27 @@ export class Game {
     h.x = sp.x; h.z = sp.z; h.y = 0; h.yaw = Math.PI; h.hp = h.maxHp = st.maxHp; h.state = 'idle'; h.stateT = 0; h.combo = 0; h.buf = 0;
     h.dashCd = 0; h.inv = 0; h.kx = h.kz = 0; h.search = null; h.haste = 0; h.fl = 0; h.calm = 9; h.overT = 0;
     h.qi = 0; h.readyT = 0; h.chargeT = 0; h.chargeFull = false; h.holdT = 0; h.prevAtk = false; h.invFrom = ''; h.perfDone = false; h.ultHit = false; h.atkDmg = 1; h.chargeK = 0;
-    h.flint = this.diff.flint;   // 第六批：火折子按难度给（探 3 / 闯 2 / 劫 1）
+    // 第六批：火折子按难度给（探 3 / 闯 2 / 劫 1）；第九批：火器房二阶「火种」+2、行装「火折包」+2
+    const kit = kitOf(m);
+    this.kitUsed = kit; this.kitPre = {}; this.scout = kit === 'route'; this.reviveUsed = false;
+    h.flint = this.diff.flint + (bld.fire >= 2 ? 2 : 0) + (kit === 'fire' ? 2 : 0);
+    if (kit === 'med' || kit === 'lock') {
+      const kitIds = kit === 'med' ? ['salve', 'ration'] : ['key'];
+      for (const id of kitIds) this.kitPre[id] = this.bag.items.filter((it) => it.id === id).length;
+      for (const id of kitIds) this.bag.add(id);
+    }
     h.gx = sp.x; h.gz = sp.z;
     this.input.atkPressed = false; this.input.ult = false;
     h.P.clearOver(0); h.P.play('Sword_Idle', { fade: 0, restart: true }); h.trail.cut();
     this.timeLeft = this.diff.time; this.raidT = 0; this.warned = false; this.reinf = false; this.stop = 0; this.slow = 0;
     this.exHit = 0; this._exHint = ''; this._exHintT = 0; this.exHot = false; this.barkT = 0;
-    this.got = []; this.stat = { kills: 0, looted: 0, value: 0, hurt: 0 };
+    this.got = []; this.stat = { kills: 0, looted: 0, value: 0, hurt: 0, boss: 0 };
     this.state = 'raid'; this.stateT = 0; this.result = null; this.resultShown = false;
     this.cam.follow(h.x, h.z, 0, true);
     this._dawn(0); this.world.secretOpen = false;
     this.audio.music('m_act0'); this.audio.setRain(1); this.audio.preload('m_boss');   // 寨主登场前先把配乐解码好，换曲时不卡
     this.ui.showRaid(); this.ui.banner('夜探黑风寨'); this.ui.zone(this.zone()); this.ui.bagDirty = true;
-    this.ui.hint(this.ui.raidHint() + '\n今夜只开「' + openName + '」· ' + (this.exOpenAt === EX_OPEN_AT ? '接应的人一分钟后到' : '打点了接应的人：' + this.exOpenAt + ' 秒后到'), 9);
+    this.ui.hint(this.ui.raidHint() + '\n今夜只开「' + openName + '」· ' + (bld.watch >= 2 ? '暗桩已打点：15 秒后到' : this.exOpenAt === EX_OPEN_AT ? '接应的人一分钟后到' : '打点了接应的人：' + this.exOpenAt + ' 秒后到'), 9);
   }
   _end(out, why) {
     if (this.state !== 'raid') return;
@@ -280,6 +295,15 @@ export class Game {
     if (out) {
       usedToken = !!this.bag.take('token');
       settle = this._settleRoute(m);   // 第八批：潜行 / 强攻两套结算（财货全价+潜行红利 / 财货折价 30%+缴获；不改存档字段）
+      // 第九批：行装里开局多带的东西，本局用剩的交回，不让你拿它白赚（自己原本带的原样保留）
+      for (const id in this.kitPre) {
+        const pre = this.kitPre[id]; let seen = 0;
+        for (let i = 0; i < this.bag.items.length;) {
+          if (this.bag.items[i].id === id) { seen++; if (seen > pre) { this.bag.items.splice(i, 1); continue; } }
+          i++;
+        }
+      }
+      this.kitPre = {};
       flushBag(m, this.bag); m.st.out++; this.audio.music('m_ending'); this.audio.sfx('clear'); this.ui.banner('全身而退');
     }   // 寨主令用掉：不带出局
     else {
@@ -291,6 +315,12 @@ export class Game {
     const seizedV = settle ? settle.seizedV : 0;
     const outVal = Math.max(0, this.stat.value - seizedV);
     m.st.raids++; m.st.kills += this.stat.kills; m.st.best = Math.max(m.st.best, out ? outVal : 0);
+    // 第九批：志业进度（跨局累计；身死也把这一局搜过的容器算进去，失败不白跑）
+    if (m.gov) {
+      if (out && settle && (settle.route === 'stealth' || settle.route === 'assault' || settle.route === 'mixed')) m.gov[settle.route]++;
+      m.gov.loot += this.stat.looted;
+      if (this.stat.boss) m.gov.boss += this.stat.boss;
+    }
     saveMeta(m);
     // 压轴：这一趟最值钱的那件财货，结算页「全部变卖」时卖价 +25%
     const rem = {}; if (settle) for (const id of settle.seized) rem[id] = (rem[id] || 0) + 1;
@@ -376,7 +406,7 @@ export class Game {
     this.cam.apply(rdt);
     this.focus.set(this.cam.fx, 0, this.cam.fz);
     this.heroLight.x = h.x - 0.85; this.heroLight.z = h.z + 0.85;
-    this.world.secretOpen = this.bag.has('token');
+    this.world.secretOpen = this.bag.has('token') || !!(this.meta.bld && this.meta.bld.vault >= 2);
   }
   _dawn(k) {
     const g = this.gfx;
@@ -773,6 +803,7 @@ export class Game {
     e.dead = true; e.deadT = 0; e.down = false; e.trailOn = false; e.mark = '';
     if (e.warn) { this.fx.cancel(e.warn); e.warn = null; }
     this.stat.kills++;
+    if (e.kind === 'boss') this.stat.boss = (this.stat.boss || 0) + 1;
     if (this.alarm) {
       const a = this.alarm; a.kills++;
       if (e.alert) { this._alarmAdd(0.2, e.x, e.z, 'kill'); a.heat = Math.min(9, a.heat + 0.25); }
@@ -820,7 +851,14 @@ export class Game {
     this.fx.puff(h.x, 1.0, h.z, 4, COL.ink, 2.2, 0.5, 0.7, 0.6);
     this.fx.spray(h.x, 1.1, h.z, dx / d, 0.3, dz / d, 8, COL.blood, 6, 0.3, 0.16, 0.8);
     if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) { /* 不支持 */ } }
-    if (h.hp <= 0) { h.hp = 0; this._end(false, 'kill'); }
+    if (h.hp <= 0) {
+      // 第九批：药庐二阶「回春」——每局一次，受致命伤时自动回 35% 气血并短暂无敌
+      if (this.meta.bld && this.meta.bld.clinic >= 2 && !this.reviveUsed) {
+        this.reviveUsed = true; h.hp = Math.max(1, Math.round(h.maxHp * 0.35)); h.inv = Math.max(h.inv, 1.2); h.invFrom = 'revive';
+        this.ui.float('回春 · 气血回流', h.x, 2.4, h.z, 'heal'); this.audio.sfx('pickup');
+        this.fx.beam(h.x, 0.2, h.z, 0.8, 3.2, [0.55, 1.0, 0.7], 0.5, 0.4);
+      } else { h.hp = 0; this._end(false, 'kill'); }
+    }
   }
 
   // ---------------- 敌人 ----------------
@@ -1573,7 +1611,7 @@ export class Game {
   // ---------------- 撤离 / 增援 ----------------
   /* 站进撤离点时为什么读不了条（null = 可以读条） */
   _exLock(x) {
-    if (x.need) return this.bag.has('token') ? null : '密道要寨主令才开';
+    if (x.need) { if (this.meta.bld && this.meta.bld.vault >= 2) return null; return this.bag.has('token') ? null : '密道要寨主令才开'; }
     if (!x.open) return '今夜「' + x.n + '」不开';
     if (this.raidT < this.exOpenAt) return '接应的人还没到 · ' + mmss(this.exOpenAt - this.raidT) + ' 后开';
     return null;

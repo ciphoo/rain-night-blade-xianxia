@@ -69,11 +69,97 @@ export class Bag {
   best() { let r = 0; for (const i of this.items) r = Math.max(r, ITEMS[i.id].r); return r; }
 }
 
+/* ---------- 第九批：寨志 · 局外成长 2.0 ----------
+   营造用带回的银两 + 指定财货 / 药材（从仓库或行囊里扣），一阶解锁一套「行装」（每局出门选一套），
+   二阶是永久传承、由跨局「志业」解锁。所有东西都在局内真实生效，且尽量改变玩法取舍而不只是加数值。 */
+export const BLD_IDS = ['watch', 'fire', 'vault', 'clinic'];
+export const GOV_IDS = ['stealth', 'assault', 'mixed', 'loot', 'boss'];
+export const KITS = [
+  { id: '', n: '空手', d: '不多带东西', bld: null },
+  { id: 'fire', n: '火折包', d: '开局火折子 +2（不占行囊格）', bld: 'fire' },
+  { id: 'med', n: '金疮包', d: '开局行囊多 1 金疮药 + 1 干粮（占 2 格；本局用剩的交回，不带走）', bld: 'clinic' },
+  { id: 'lock', n: '开锁包', d: '开局行囊多 1 把铜钥匙（占 1 格；本局没用掉的交回，不带走）', bld: 'vault' },
+  { id: 'route', n: '引路包', d: '开局小地图标出全寨宝箱 / 宝库', bld: 'watch' }
+];
+export const BLDS = [
+  { id: 'watch', n: '望楼', d: '踩点：解锁「引路包」，开局小地图标出全寨宝箱与宝库', d2: '暗桩：接应的人每局 15 秒就到，不必再花银两打点',
+    cost: [{ silver: 300, mats: [['coin', 3]] }, { silver: 1200, mats: [['jade', 1], ['scroll', 1]] }], goal: 'stealth' },
+  { id: 'fire', n: '火器房', d: '火折包：开局多带 2 枚火折子（不占格，点火引敌更宽裕）', d2: '火种：每局再额外多带 2 枚火折子',
+    cost: [{ silver: 300, mats: [['silver', 2]] }, { silver: 1000, mats: [['ingot', 2], ['scroll', 1]] }], goal: 'best' },
+  { id: 'vault', n: '暗渠', d: '开锁包：开局多带 1 把铜钥匙（占 1 格，可开上锁宝箱）', d2: '暗渡陈仓：寨后密道无需寨主令即可撤离',
+    cost: [{ silver: 450, mats: [['ingot', 1]] }, { silver: 1400, mats: [['pearl', 1]] }], goal: 'assault' },
+  { id: 'clinic', n: '药庐', d: '金疮包：开局多带 1 金疮药 + 1 干粮（占 2 格）', d2: '回春：每局一次，受致命伤时自动回 35% 气血并短暂无敌',
+    cost: [{ silver: 300, mats: [['herb', 2]] }, { silver: 1000, mats: [['jade', 1], ['salve', 2]] }], goal: 'loot' }
+];
+export const GOALS = [
+  { id: 'stealth', n: '夜行无声', d: '潜行撤离（结算路线「夜行无声」）', need: 3, bld: 'watch' },
+  { id: 'assault', n: '血路杀出', d: '强攻撤离（结算路线「血路杀出」）', need: 3, bld: 'vault' },
+  { id: 'best', n: '满载而归', d: '单局带出财货估值', need: 2000, bld: 'fire' },
+  { id: 'loot', n: '翻箱倒柜', d: '累计搜刮容器（身死也照算）', need: 40, bld: 'clinic' }
+];
+export function countOf(m, id) {
+  let n = 0;
+  for (const w of ['stash', 'bag']) if (Array.isArray(m[w])) for (const x of m[w]) if (x === id) n++;
+  return n;
+}
+export function kitUnlocked(m, k) {
+  if (!k) return true;
+  const K = KITS.find((x) => x.id === k);
+  return !!(K && K.bld && m.bld && m.bld[K.bld] >= 1);
+}
+/* 本局实际生效的行装（存档里选的已解锁才生效，否则按空手） */
+export function kitOf(m) { return m.kit && kitUnlocked(m, m.kit) ? m.kit : ''; }
+export function setKit(m, k) {
+  if (k === '') { m.kit = ''; return true; }
+  if (!kitUnlocked(m, k)) return false;
+  m.kit = k; return true;
+}
+export function goalVal(m, id) {
+  if (id === 'best') return (m.st && m.st.best) || 0;
+  return (m.gov && m.gov[id]) || 0;
+}
+export function goalsOf(m) {
+  return GOALS.map((g) => {
+    const raw = goalVal(m, g.id), B = BLDS.find((x) => x.id === g.bld);
+    return { id: g.id, n: g.n, d: g.d, need: g.need, raw, val: Math.min(g.need, raw), done: raw >= g.need, bld: g.bld, bn: B ? B.n : '' };
+  });
+}
+/* 下一阶营造的信息（UI / 测试共用）：缺什么、是否满足 */
+export function nextBld(m, id) {
+  const B = BLDS.find((x) => x.id === id), lv = (m.bld && m.bld[id]) || 0;
+  if (!B || lv >= 2) return { lv: Math.min(lv, 2), max: 2, done: lv >= 2, can: false };
+  const c = B.cost[lv];
+  const mats = c.mats.map(([iid, n]) => { const have = countOf(m, iid); return { id: iid, n, have, ok: have >= n }; });
+  const goal = lv === 1 ? GOALS.find((g) => g.id === B.goal) : null;
+  const gv = goal ? goalVal(m, goal.id) : 0, goalOk = !goal || gv >= goal.need;
+  const silverOk = m.silver >= c.silver, matsOk = mats.every((x) => x.ok);
+  return { lv, max: 2, done: false, silver: c.silver, silverOk, mats, matsOk,
+    goal: goal ? { id: goal.id, n: goal.n, d: goal.d, need: goal.need, have: Math.min(goal.need, gv), ok: goalOk } : null,
+    goalOk, can: silverOk && matsOk && goalOk };
+}
+function takeItems(m, id, n) {
+  let need = n;
+  for (const w of ['stash', 'bag']) {
+    if (!Array.isArray(m[w])) continue;
+    for (let i = m[w].length - 1; i >= 0 && need > 0; i--) if (m[w][i] === id) { m[w].splice(i, 1); need--; }
+  }
+}
+export function upgradeBld(m, id) {
+  const n = nextBld(m, id);
+  if (n.done || !n.can || !BLD_IDS.includes(id)) return false;
+  const c = BLDS.find((x) => x.id === id).cost[n.lv];
+  m.silver -= c.silver;
+  for (const [iid, k] of c.mats) takeItems(m, iid, k);
+  m.bld[id] = n.lv + 1;
+  return true;
+}
+
 /* ---------- 营地存档 ---------- */
 const KEY = 'rainblade25d.v1';
 const BAD_KEY = KEY + '.bad';
 export function defaultMeta() {
-  return { v: 1, silver: 0, stash: [], bag: ['salve', 'salve', 'ration', 'ration'], equip: { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }, up: { hp: 0, atk: 0, dash: 0, trade: 0 }, bagRows: 4, st: { raids: 0, out: 0, dead: 0, kills: 0, best: 0 }, tal: [null, null, null], talSpent: 0, lim: { c: -1, sold: [] } };
+  return { v: 2, silver: 0, stash: [], bag: ['salve', 'salve', 'ration', 'ration'], equip: { weapon: 'cleaver', armor: 'cloth', charm: [null, null] }, up: { hp: 0, atk: 0, dash: 0, trade: 0 }, bagRows: 4, st: { raids: 0, out: 0, dead: 0, kills: 0, best: 0 }, tal: [null, null, null], talSpent: 0, lim: { c: -1, sold: [] },
+    bld: { watch: 0, fire: 0, vault: 0, clinic: 0 }, kit: '', gov: { stealth: 0, assault: 0, mixed: 0, loot: 0, boss: 0 } };
 }
 /* 最近一次读档的结果，营地页据此提示：
    bad = 整档作废（原始串已备份到 rainblade25d.v1.bad，并回退默认档）；dropped = 就地剔除了几件不认识的物品；tokenSilver = 旧存档里的寨主令折成的银两 */
@@ -87,11 +173,19 @@ const isKind = (id, c) => known(id) && ITEMS[id].c === c;
 /* 逐字段校验。结构坏了（不是对象 / 版本不符 / 缺 equip·up·st·bag·stash·charm / 类型不对 / 升级等级不是 0–3 的整数）→ 返回 null，整档作废；
    只是含未知物品 id、bagRows 越界 → 就地修好（剔除、夹到 4–7），进度不丢。正常存档原样返回 */
 function repairMeta(raw) {
-  if (!isObj(raw) || raw.v !== 1 || !isObj(raw.equip) || !isObj(raw.up) || !isObj(raw.st)) return null;
+  if (!isObj(raw) || (raw.v !== 1 && raw.v !== 2) || !isObj(raw.equip) || !isObj(raw.up) || !isObj(raw.st)) return null;
   if (!Array.isArray(raw.bag) || !Array.isArray(raw.stash) || !Array.isArray(raw.equip.charm)) return null;
   if (!isNum(raw.silver) || !isNum(raw.bagRows)) return null;
   for (const k of ['hp', 'atk', 'dash', 'trade']) if (!isLv(raw.up[k])) return null;
   for (const k of ['raids', 'out', 'dead', 'kills', 'best']) if (!isNum(raw.st[k])) return null;
+  // v2 新增的营造 / 行装 / 志业字段：缺了或写坏了按结构坏处理（整档安全回退）；v1 老档没有这些字段，静默补默认值
+  const v2 = raw.v === 2;
+  if (v2) {
+    if (!isObj(raw.bld) || !isObj(raw.gov) || typeof raw.kit !== 'string') return null;
+    for (const k of BLD_IDS) if (!(Number.isInteger(raw.bld[k]) && raw.bld[k] >= 0 && raw.bld[k] <= 2)) return null;
+    for (const k of GOV_IDS) if (!isNum(raw.gov[k])) return null;
+    if (!KITS.some((x) => x.id === raw.kit)) return null;
+  }
   const m = defaultMeta();
   let dropped = 0;
   const keep = (id) => { if (known(id)) return true; dropped++; return false; };
@@ -109,6 +203,11 @@ function repairMeta(raw) {
   if (Array.isArray(raw.tal)) for (let i = 0; i < 3; i++) { const id = raw.tal[i]; if (typeof id === 'string' && TALENTS[i].some((x) => x.id === id)) m.tal[i] = id; }
   m.talSpent = isNum(raw.talSpent) ? Math.max(0, Math.floor(raw.talSpent)) : 0;
   m.lim = isObj(raw.lim) && isNum(raw.lim.c) && Array.isArray(raw.lim.sold) ? { c: Math.floor(raw.lim.c), sold: raw.lim.sold.filter(known).slice(0, 8) } : { c: -1, sold: [] };
+  if (v2) {
+    for (const k of BLD_IDS) m.bld[k] = raw.bld[k];
+    for (const k of GOV_IDS) m.gov[k] = Math.max(0, Math.floor(raw.gov[k]));
+    m.kit = raw.kit;
+  }
   // 寨主令不再跨局：旧存档里带在身上的，按卖价折成银两
   let tokenSilver = 0;
   for (const w of ['bag', 'stash']) { const n = m[w].length; m[w] = m[w].filter((id) => id !== 'token'); tokenSilver += (n - m[w].length) * sellPrice(m, 'token'); }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Input } from './iso.js';
-import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, TALENT_COST, marketOf, shopOf, barterOf, SETS } from './items.js';
+import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, TALENT_COST, marketOf, shopOf, barterOf, SETS, BLDS, KITS, goalsOf, nextBld, kitOf } from './items.js';
 import { QUALITY } from './gfx.js';
 import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
@@ -180,10 +180,10 @@ export class UI {
   // ---------------- 营地 ----------------
   renderCamp() {
     const g = this.game, m = g.meta, st = g.stats, bag = bagOf(m);
-    const tabs = [['raid', '出战'], ['stash', '仓库'], ['trade', '行商'], ['tal', '天赋'], ['tent', '营帐']];
+    const tabs = [['raid', '出战'], ['stash', '仓库'], ['trade', '行商'], ['tal', '天赋'], ['legacy', '寨志'], ['tent', '营帐']];
     let h = '<div class="campBox"><div class="campHead"><div class="ct">雨夜刀</div><div class="cs"><span class="sil">银 ' + m.silver + '</span>出击 ' + m.st.raids + ' · 撤离 ' + m.st.out + ' · 身死 ' + m.st.dead + '<br>斩敌 ' + m.st.kills + ' · 单趟最高 ¥' + m.st.best + '</div></div>';
     h += '<div class="tabs">' + tabs.map((t) => '<button data-act="tab" data-k="' + t[0] + '"' + (this.tab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
-    h += '<div class="campBody">' + (g.campMsg ? '<div class="campmsg">' + g.campMsg + '</div>' : '') + this._saveNote() + (this.tab === 'raid' ? this._tabRaid(m, st, bag) : this.tab === 'stash' ? this._tabStash(m, bag) : this.tab === 'trade' ? this._tabTrade(m) : this.tab === 'tal' ? this._tabTal(m) : this._tabTent(m)) + '</div>';
+    h += '<div class="campBody">' + (g.campMsg ? '<div class="campmsg">' + g.campMsg + '</div>' : '') + this._saveNote() + (this.tab === 'raid' ? this._tabRaid(m, st, bag) : this.tab === 'stash' ? this._tabStash(m, bag) : this.tab === 'trade' ? this._tabTrade(m) : this.tab === 'tal' ? this._tabTal(m) : this.tab === 'legacy' ? this._tabLegacy(m) : this._tabTent(m)) + '</div>';
     // 出战按钮固定在底部：手机横屏下营地内容要滚动，按钮不能被滚到屏幕外
     if (this.tab === 'raid') h += '<div class="campFoot"><button class="go" data-act="go">夜探黑风寨</button></div>';
     h += '</div>';
@@ -209,8 +209,42 @@ export class UI {
     h += '<div class="bribe"><div class="lt">打点接应 <span class="dim">接应的人到了，撤离点才开</span></div><div class="brow2">';
     for (const b of [[0, '不打点', '60 秒后到'], [300, '¥300', '35 秒后到'], [600, '¥600', '15 秒后到']]) h += '<button class="br' + (this.bribe === b[0] ? ' on' : '') + '" data-act="bribe" data-k="' + b[0] + '"' + (b[0] > m.silver ? ' disabled' : '') + '>' + b[1] + '<i>' + b[2] + '</i></button>';
     h += '</div></div>';
+    h += this._kitHTML(m);
     h += '<div class="tip">从南边竹林摸进去，搜刮容器，在天亮前赶到撤离点（东篱 / 西径 / 寨后密道）。<br>撤离成功：行囊原样带回。身死或天亮被围：行囊与身上装备全丢。</div>';
     return h;
+  }
+  _kitHTML(m) {
+    let h = '<div class="kitsec"><div class="lt">行装 <span class="dim">每局出门带一套 · 在「寨志」里营造解锁</span></div><div class="kitrow">';
+    for (const k of KITS) {
+      const un = k.id === '' || (m.bld && m.bld[k.bld] >= 1), on = kitOf(m) === k.id;
+      const B = k.bld ? BLDS.find((x) => x.id === k.bld) : null;
+      h += '<button class="kit' + (on ? ' on' : '') + '" data-act="kit" data-k="' + k.id + '"' + (un ? '' : ' disabled') + '><b>' + k.n + '</b><i>' + (un ? k.d : '未解锁 · 需营造「' + (B ? B.n : '') + '」') + '</i></button>';
+    }
+    return h + '</div></div>';
+  }
+  _tabLegacy(m) {
+    let h = '<div class="sec">营寨营造 <span class="dim">银 ¥' + m.silver + ' · 用带回的银两与财货</span></div><div class="shop">';
+    for (const B of BLDS) {
+      const lv = (m.bld && m.bld[B.id]) || 0, n = nextBld(m, B.id);
+      let pips = ''; for (let i = 0; i < 2; i++) pips += i < lv ? '●' : '○';
+      h += '<div class="bcard"><div class="bhead"><b>' + B.n + '</b><span class="pips">' + pips + '</span><span class="blv">' + (lv === 0 ? '未建' : lv === 1 ? '一阶' : '二阶') + '</span></div>';
+      h += '<div class="bline' + (lv >= 1 ? ' on' : '') + '"><em>一阶</em>' + B.d + '</div>';
+      h += '<div class="bline' + (lv >= 2 ? ' on' : '') + '"><em>二阶</em>' + B.d2 + '</div>';
+      if (n.done) h += '<div class="bcost dim">已满</div>';
+      else {
+        const mats = n.mats.map((x) => '<span class="' + (x.ok ? 'ok' : 'no') + '">' + ITEMS[x.id].n + ' ' + x.have + '/' + x.n + '</span>').join('');
+        h += '<div class="bcost"><span class="' + (n.silverOk ? 'ok' : 'no') + '">银 ¥' + n.silver + '</span>' + mats
+          + (n.goal ? '<span class="' + (n.goal.ok ? 'ok' : 'no') + '">志业·' + n.goal.n + ' ' + n.goal.have + '/' + n.goal.need + '</span>' : '') + '</div>';
+        h += '<button class="mini bbtn" data-act="bld" data-k="' + B.id + '"' + (n.can ? '' : ' disabled') + '>' + (lv === 0 ? '营造' : '升二阶') + '</button>';
+      }
+      h += '</div>';
+    }
+    h += '</div><div class="sec">寨志 · 志业 <span class="dim">跨局累计 · 身死也照算</span></div><div class="shop">';
+    for (const g of goalsOf(m)) {
+      const p = Math.round(g.val / g.need * 100);
+      h += '<div class="goal' + (g.done ? ' on' : '') + '"><div class="ghead"><b>' + g.n + '</b><span>' + g.val + ' / ' + g.need + (g.done ? ' · 已成' : '') + '</span></div><div class="gbar"><i style="width:' + p + '%"></i></div><div class="gd">' + g.d + ' → 解锁「' + g.bn + '」二阶</div></div>';
+    }
+    return h + '</div><div class="tip">营造扣的是仓库或行囊里的银两与指定财货（可先在「仓库 / 行商」调货）。一阶在「出战」里多一套可选行装（每局只能带一套）；二阶是永久传承，要先完成对应志业。</div>';
   }
   _tabStash(m, bag) {
     const s = this.sel;
@@ -304,6 +338,8 @@ export class UI {
       case 'respec': g.campAct('respec'); this.renderCamp(); break;
       case 'lim': g.campAct('lim', d.k); this.renderCamp(); break;
       case 'barter': g.campAct('barter', d.a, d.b); this.renderCamp(); break;
+      case 'bld': g.campAct('bld', d.k); this.renderCamp(); break;
+      case 'kit': g.campAct('kit', d.k); this.renderCamp(); break;
       case 'reset': if (window.confirm('清空存档？银两、仓库、升级都会没。')) { g.campAct('reset'); this.sel = null; this.renderCamp(); } break;
       case 'note': saveState.dismissed = true; this.renderCamp(); break;
       case 'q': if (this.on.quality) this.on.quality(d.k); this.renderCamp(); click(); break;
@@ -537,7 +573,7 @@ export class UI {
     if (g.state === 'raid') {
       for (const x of g.world.extracts) {
         if (x === g.ex || k >= 3) continue;
-        const lock = x.need ? !g.bag.has('token') : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
+        const lock = x.need ? !(g.bag.has('token') || (g.meta.bld && g.meta.bld.vault >= 2)) : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
         const st = lock ? (x.need ? ' ·需令' : ' ·今夜不开') : wait ? ' ·' + fmt(g.exOpenAt - g.raidT) + ' 后开' : '';
         this._arrow(A[k++], x.x, x.z, x.n + ' ' + Math.round(Math.hypot(x.x - h.x, x.z - h.z)) + 'm' + st, 'arw' + (lock ? ' off' : wait ? ' wait' : ''));
       }
@@ -573,7 +609,7 @@ export class UI {
     // 撤离点
     c.lineWidth = 2.5;
     for (const x of g.world.extracts) {
-      const p = mp(x.x, x.z), lock = x.need ? !g.bag.has('token') : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
+      const p = mp(x.x, x.z), lock = x.need ? !(g.bag.has('token') || (g.meta.bld && g.meta.bld.vault >= 2)) : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
       c.strokeStyle = lock ? '#ff6a50' : wait ? '#ffc24a' : '#7dffa0'; c.beginPath(); c.arc(p.x, p.y, 7, 0, 6.2832); c.stroke();
     }
     // 第七批：四角支线地（东渡口 / 废窑场 / 乱葬岗 / 烽火台）+ 烽火台点没点
@@ -598,6 +634,15 @@ export class UI {
     if (g.reveal) {
       c.fillStyle = '#e8c060';
       for (const ct of g.containers) { if (ct.done || ct.isCorpse) continue; const p = mp(ct.x, ct.z); c.fillRect(p.x - 1.5, p.y - 1.5, 3, 3); }
+    }
+    // 第九批：望楼「引路包」——开局小地图就标出全寨宝箱 / 宝库（青色菱形）
+    if (g.scout && !g.reveal) {
+      c.fillStyle = '#7fe3c0';
+      for (const ct of g.containers) {
+        if (ct.done || ct.isCorpse || (ct.kind !== 'chest' && ct.kind !== 'vault')) continue;
+        const q = mp(ct.x, ct.z);
+        c.beginPath(); c.moveTo(q.x, q.y - 3.6); c.lineTo(q.x + 3.6, q.y); c.lineTo(q.x, q.y + 3.6); c.lineTo(q.x - 3.6, q.y); c.closePath(); c.fill();
+      }
     }
     // 有警觉的敌人
     for (const e of g.enemies) {

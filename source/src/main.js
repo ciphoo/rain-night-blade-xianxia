@@ -6,7 +6,7 @@ import { Audio } from './audio.js';
 import { Game } from './game.js';
 import { CharLib } from './actors.js';
 import { IsoCam } from './iso.js';
-import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf } from './items.js';
+import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta } from './items.js';
 import { genLayout, validate, ZONE_K, zoneOf } from './layout.js';
 import { VP, CANVAS, watch, getMode, setMode, loadMode, applyCamera } from './vp.js';
 import { installZoomGuard } from './zoom.js';
@@ -90,7 +90,8 @@ requestAnimationFrame(frame);
 window.__G = {
   gfx, world, fx, ui, audio, game, lib, cam, ITEMS,
   // 第三批实测用：经济 / 布局模块的纯函数（状态只读，测试自己造数据）
-  M: { LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, genLayout, validate, ZONE_K, zoneOf },
+  M: { LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, genLayout, validate, ZONE_K, zoneOf,
+    BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta },
   q: (i) => gfx.setQuality(i, false), frames: () => frames, pause: (p) => { paused = p; },
   // 第五批：刘海适配方案（营帐页可切）+ 当前几何（画布矩形 / 被遮住的边 / 相机偏移）
   notch: {
@@ -107,6 +108,20 @@ window.__G = {
     previews: () => game.props.previewList().map((p) => ({ kind: p.kind, action: p.action, x: p.x, z: p.z, r: p.r, n: p.caught.length, caught: p.caught.map((e) => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), kind: e.kind })) })),
     signals: () => game.props.signals.map((s) => ({ kind: s.kind, why: s.why, x: +s.x.toFixed(2), z: +s.z.toFixed(2), r: +s.r.toFixed(2), life: +s.life.toFixed(2), n: s.n, caught: s.caught.map((e) => ({ x: +e.x.toFixed(2), z: +e.z.toFixed(2), kind: e.kind, state: e.state, invest: !!e.invest })) })),
     rings: () => game.props.ringMesh ? { vis: game.props.ringMesh.visible, draw: game.props.ringGeo.drawRange.count, signals: game.props.signals.length, previews: game.props.previews.length } : null
+  },
+  // 第九批：寨志 / 行装 / 长线志业的只读观测（实测用）
+  B9: {
+    meta: () => JSON.parse(JSON.stringify(game.meta)),
+    bld: () => Object.assign({}, game.meta.bld),
+    kit: () => ({ saved: game.meta.kit, active: kitOf(game.meta), used: game.kitUsed }),
+    gov: () => Object.assign({}, game.meta.gov),
+    goals: () => goalsOf(game.meta),
+    next: (id) => nextBld(game.meta, id),
+    kitUnlocked: (k) => kitUnlocked(game.meta, k),
+    inRaid: () => ({ kit: game.kitUsed, flint: game.hero.flint, scout: game.scout, exOpenAt: game.exOpenAt, reviveUsed: game.reviveUsed,
+      marks: game.scout ? game.containers.filter((c) => !c.done && (c.kind === 'chest' || c.kind === 'vault')).map((c) => ({ kind: c.kind, x: +c.x.toFixed(1), z: +c.z.toFixed(1) })) : [],
+      bag: game.bag.items.map((i) => i.id), bagVal: (() => { let v = 0; for (const it of game.bag.items) { const d = ITEMS[it.id]; if (d && d.c === 'val') v += d.v; } return v; })() }),
+    secret: () => ({ open: !!game.world.secretOpen, lock: game.world.extracts.find((x) => x.need) ? game._exLock(game.world.extracts.find((x) => x.need)) : null })
   },
   snap: () => { tick(0.016); return canvas.toDataURL('image/jpeg', 0.92); },
   step: (dt) => logic(dt),
