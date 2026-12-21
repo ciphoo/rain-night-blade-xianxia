@@ -43,6 +43,8 @@ export class Auth {
       fs.mkdirSync(this.dir, { recursive: true });
       const tmp = this.file + '.tmp';
       fs.writeFileSync(tmp, JSON.stringify(this.data));
+      // 这个文件里存着密码哈希和会话 token：只让服务进程自己读到
+      try { fs.chmodSync(tmp, 0o600); } catch (e) { /* 改不了就算了 */ }
       fs.renameSync(tmp, this.file);   // 原子替换：写一半掉电也不会把原档弄坏
       return true;
     } catch (e) { return false; }
