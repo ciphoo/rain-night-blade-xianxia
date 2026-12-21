@@ -16,6 +16,7 @@ import { Nav } from './nav.js';
 import { HERO_ATK, HERO_HEAVY, EK, EN, ALARM_NAME, diffOf } from './combat.js';
 import { ITEMS, LOOT, defaultMeta, statsOf } from './items.js';
 import { makeFlat, pushOutFlat, sightClear } from './solid.js';
+import { pickInCone, pickEnemyFirst } from './aim.js';
 
 export const PROTO = 1;
 export const TICK_HZ = 15;
@@ -315,19 +316,9 @@ export class Room {
     this._startAtk(h, wx, wz, has);
   }
 
-  // 扇形里最近的敌人（自动瞄准用）：和单机版 _nearest 同一套口径
+  // 扇形里最近的敌人（自动瞄准用）：口径在 sim/aim.js，和单机版共用一份
   _nearest(x, z, range, yaw, half, strict) {
-    let best = null, bs = 1e9;
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz);
-      if (d > range + e.r) continue;
-      const a = Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - yaw), Math.cos(Math.atan2(dx, dz) - yaw)));
-      if (a > half && (strict || d > 1.7)) continue;
-      const s = d + a * 1.5;
-      if (s < bs) { bs = s; best = e; }
-    }
-    return best;
+    return pickInCone(this.enemies, x, z, range, yaw, half, strict);
   }
 
   _startAtk(h, wx, wz, has) {
@@ -345,8 +336,9 @@ export class Room {
     const ax = h.in.ax, az = h.in.az;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (ax || az) dir = Math.atan2(az, ax);
-    // 自动吸附到扇形里最近的敌人：「朝哪砍」和「砍到谁」保持一致
-    const t = this._nearest(h.x, h.z, (ax || az) ? 7.5 : 6.2, dir, (ax || az) ? 1.1 : 2.2, !!(ax || az));
+    // 自动吸附到目标：「朝哪砍」和「砍到谁」保持一致
+    // 鼠标指向优先（窄扇区）；没有鼠标指向就敌人优先（正前方优先，其次范围内最近）
+    const t = (ax || az) ? this._nearest(h.x, h.z, 7.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 6.2, dir);
     if (t) {
       h.yaw = Math.atan2(t.x - h.x, t.z - h.z);
       h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 3.6);
@@ -382,7 +374,7 @@ export class Room {
     const ax = h.in.ax, az = h.in.az;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (ax || az) dir = Math.atan2(az, ax);
-    const t = this._nearest(h.x, h.z, (ax || az) ? 8.5 : 7.2, dir, (ax || az) ? 1.1 : 2.2, !!(ax || az));
+    const t = (ax || az) ? this._nearest(h.x, h.z, 8.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 7.2, dir);
     if (t) {
       h.yaw = Math.atan2(t.x - h.x, t.z - h.z);
       h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 4.2);
@@ -418,6 +410,7 @@ export class Room {
     const ax = h.in.ax, az = h.in.az;
     if (ax || az) h.yaw = Math.atan2(ax, az);
     else if (has) h.yaw = Math.atan2(wx, wz);
+    else { const t = pickEnemyFirst(this.enemies, h.x, h.z, ULT_R, h.yaw); if (t) h.yaw = Math.atan2(t.x - h.x, t.z - h.z); }   // 绝技是范围技，转向最近的敌人更像「往人堆里甩」
     this._ev({ k: 'ult', id: h.id });
     return true;
   }

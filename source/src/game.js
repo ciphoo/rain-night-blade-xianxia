@@ -3,6 +3,7 @@ import { Actor } from './actors.js';
 import { HERO_ATK, HERO_HEAVY, EK, DIFF, EN } from './sim/combat.js';
 import { Trail, Stains } from './fx.js';
 import { RIGHT, FWD } from './sim/iso.js';
+import { pickInCone, pickEnemyFirst } from './sim/aim.js';
 import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter, kitOf, upgradeBld, setKit } from './sim/items.js';
 import { CONT, START, FORT_Z } from './map.js';
 import { genLayout, ZONE_K, zoneOf, WALK } from './sim/layout.js';
@@ -531,7 +532,8 @@ export class Game {
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
-    const t = this._nearest(h.x, h.z, aim ? 7.5 : 6.2, dir, aim ? 1.1 : 2.2, aim);
+    // 目标选择：鼠标指向优先（窄扇区，点了谁打谁）；没有鼠标指向就敌人优先（正前方优先，其次范围内最近）
+    const t = aim ? this._nearest(h.x, h.z, 7.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 6.2, dir);
     if (t) { h.yaw = Math.atan2(t.x - h.x, t.z - h.z); h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 3.6); }
     else { h.yaw = dir; h.lunge = 0.8; }
     h.lungeLeft = h.lunge; h.lungeX = Math.sin(h.yaw); h.lungeZ = Math.cos(h.yaw);
@@ -560,7 +562,7 @@ export class Game {
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
-    const t = this._nearest(h.x, h.z, aim ? 8.5 : 7.2, dir, aim ? 1.1 : 2.2, aim);
+    const t = aim ? this._nearest(h.x, h.z, 8.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 7.2, dir);
     if (t) { h.yaw = Math.atan2(t.x - h.x, t.z - h.z); h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 4.2); }
     else { h.yaw = dir; h.lunge = 1.2; }
     h.lungeLeft = h.lunge; h.lungeX = Math.sin(h.yaw); h.lungeZ = Math.cos(h.yaw);
@@ -581,6 +583,7 @@ export class Game {
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
     if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
+    else { const t = pickEnemyFirst(this.enemies, h.x, h.z, ULT_R, dir); if (t) dir = Math.atan2(t.x - h.x, t.z - h.z); }   // 绝技是范围技，转向最近的敌人更像「往人堆里甩」
     h.yaw = dir;
     h.P.play(HERO_HEAVY.clip, { start: HERO_HEAVY.start, speed: 0.78, loop: false, fade: 0.05, restart: true });
     h.trail.cut();
@@ -642,18 +645,8 @@ export class Game {
     h.trail.cut(); this.fx.puff(h.x, 0.3, h.z, 5, COL.dust, 2.6, 0.5, 0.9, 0.3);
     this.gfx.radial = 0.4; this.audio.sfx('dash');
   }
-  _nearest(x, z, range, yaw, half, strict) {   // strict：鼠标瞄准时只打瞄准扇区里的，贴身的不算（否则鼠标指着别处却被背后的敌人拽过去）
-    let best = null, bs = 1e9;
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz);
-      if (d > range + e.r) continue;
-      const a = Math.abs(angDiff(yaw, Math.atan2(dx, dz)));
-      if (a > half && (strict || d > 1.7)) continue;
-      const s = d + a * 1.5;
-      if (s < bs) { bs = s; best = e; }
-    }
-    return best;
+  _nearest(x, z, range, yaw, half, strict) {   // 扇形里最近的敌人（鼠标瞄准时用）；口径在 sim/aim.js，单机联机共用
+    return pickInCone(this.enemies, x, z, range, yaw, half, strict);
   }
   _heroHit() {
     const h = this.hero, A = h.atk, heavy = !!A.heavy, reach = A.reach, half = A.half, ck = h.chargeK || 0, ready = h.readyT > 0;

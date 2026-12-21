@@ -19,8 +19,8 @@ export class MP {
     this.opt = opt;
     this.room = opt.room || 'rain';
     this.name = opt.name || ('客' + Math.floor(Math.random() * 900 + 100));
-    const base = opt.url || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787/ws');
-    this.url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'room=' + encodeURIComponent(this.room) + '&name=' + encodeURIComponent(this.name);
+    this.base = opt.url || '';
+    this.url = '';
 
     this.actors = new Map();     // id -> { a, kind, x, z, yaw, tx, tz, tyaw, st, hp, mx, dead, t }
     this.local = null;           // 本地英雄的影子
@@ -41,12 +41,16 @@ export class MP {
     this._v = new THREE.Vector3();
     this._hitFlash = new Map();
 
-    this.net = new Net(this.url);
-    this.net.onStatus = (t, k) => { this.status = t; this.statusKind = k || ''; this._hud(); };
+    this.net = new Net('');
+    this.net.onStatus = (t, k) => {
+      this.status = t; this.statusKind = k || '';
+      // 连不上多半是服务端地址过期（隧道域名会变）：给一句能照着做的提示，别让人干等
+      if (k === 'err' && !this.opt.url) this.status += '（服务端地址可能已过期，把最新链接发给同伴）';
+      this._hud();
+    };
     this.net.onWelcome = (m) => { this.me = m.id; this.seed = m.seed; this._hud(); };
     this.net.onSnap = (s) => this._onSnap(s);
     this.net.onEvent = (m) => this._onEvent(m);
-    this.net.connect();
 
     // 单机的标题 / 营帐界面在联机模式下让位
     for (const id of ['title', 'camp', 'result']) {
@@ -55,6 +59,37 @@ export class MP {
     }
     this._buildHud();
     this._bindKeys();
+    this._boot();      // 放最后：_boot 里要刷 HUD，得等 HUD 建好
+  }
+
+  // ---------------- 服务端地址 ----------------
+  // 优先级：地址栏 ?ws= > 同源根目录的 ws-endpoint.json > 同主机 8787（服务端自己托管游戏页的部署）
+  // 为什么要同源取：线上试玩站和联机服务不是一台机，隧道域名会变；
+  // 把地址放在站点根目录一个小文件里，改一次就够，不用每次换域名都重发链接。
+  async _boot() {
+    let base = this.base;
+    if (!base) {
+      this.status = '找服务端地址…'; this._hud();
+      base = await this._discover();
+    }
+    if (!base) base = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787/ws';
+    this.base = base;
+    this.url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'room=' + encodeURIComponent(this.room) + '&name=' + encodeURIComponent(this.name);
+    this.net.url = this.url;
+    this.status = '连接中…'; this._hud();
+    this.net.connect();
+  }
+
+  async _discover() {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 4000);
+      const r = await fetch(location.origin + '/ws-endpoint.json', { cache: 'no-store', signal: ctl.signal });
+      clearTimeout(timer);
+      if (!r.ok) return '';
+      const j = JSON.parse(await r.text());
+      return (j && typeof j.ws === 'string' && j.ws) ? j.ws : '';
+    } catch (e) { return ''; }
   }
 
   // ---------------- 界面 ----------------
