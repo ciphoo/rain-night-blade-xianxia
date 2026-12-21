@@ -16,7 +16,7 @@ import { Nav } from './nav.js';
 import { HERO_ATK, HERO_HEAVY, EK, EN, ALARM_NAME, diffOf } from './combat.js';
 import { ITEMS, LOOT, defaultMeta, statsOf } from './items.js';
 import { makeFlat, pushOutFlat, sightClear } from './solid.js';
-import { pickInCone, pickEnemyFirst } from './aim.js';
+import { pickInCone, pickEnemyFirst, yawTo } from './aim.js';
 
 export const PROTO = 1;
 export const TICK_HZ = 15;
@@ -335,7 +335,7 @@ export class Room {
     // 朝向：优先用瞄准方向，没有就用移动方向
     const ax = h.in.ax, az = h.in.az;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
-    if (ax || az) dir = Math.atan2(az, ax);
+    if (ax || az) dir = yawTo(ax, az);   // 第十批照抄单机版时把 atan2 写反了，鼠标指向偏 90°
     // 自动吸附到目标：「朝哪砍」和「砍到谁」保持一致
     // 鼠标指向优先（窄扇区）；没有鼠标指向就敌人优先（正前方优先，其次范围内最近）
     const t = (ax || az) ? this._nearest(h.x, h.z, 7.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 6.2, dir);
@@ -373,7 +373,7 @@ export class Room {
     h.atkDmg = (2.0 + 1.4 * k) * (h.st.heavyK || 1);
     const ax = h.in.ax, az = h.in.az;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
-    if (ax || az) dir = Math.atan2(az, ax);
+    if (ax || az) dir = yawTo(ax, az);   // 第十批照抄单机版时把 atan2 写反了，鼠标指向偏 90°
     const t = (ax || az) ? this._nearest(h.x, h.z, 8.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 7.2, dir);
     if (t) {
       h.yaw = Math.atan2(t.x - h.x, t.z - h.z);

@@ -3,7 +3,7 @@ import { Actor } from './actors.js';
 import { HERO_ATK, HERO_HEAVY, EK, DIFF, EN } from './sim/combat.js';
 import { Trail, Stains } from './fx.js';
 import { RIGHT, FWD } from './sim/iso.js';
-import { pickInCone, pickEnemyFirst } from './sim/aim.js';
+import { pickInCone, pickEnemyFirst, yawTo } from './sim/aim.js';
 import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter, kitOf, upgradeBld, setKit } from './sim/items.js';
 import { CONT, START, FORT_Z } from './map.js';
 import { genLayout, ZONE_K, zoneOf, WALK } from './sim/layout.js';
@@ -531,7 +531,7 @@ export class Game {
     h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = A.dmg * (step === 2 ? this.stats.comboK : 1); h.chargeK = 0; h.hitDone = false; h.buf = 0; h.comboT = A.dur / sp + 0.45;
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
-    if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
+    if (aim) dir = yawTo(this.aimX - h.x, this.aimZ - h.z);   // 第十批这里写反了 atan2(dz,dx)，鼠标指向偏 90°
     // 目标选择：鼠标指向优先（窄扇区，点了谁打谁）；没有鼠标指向就敌人优先（正前方优先，其次范围内最近）
     const t = aim ? this._nearest(h.x, h.z, 7.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 6.2, dir);
     if (t) { h.yaw = Math.atan2(t.x - h.x, t.z - h.z); h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 3.6); }
@@ -561,7 +561,7 @@ export class Game {
     h.state = 'atk'; h.stateT = 0; h.atk = A; h.atkK = sp; h.atkDmg = (2.0 + 1.4 * k) * this.stats.heavyK; h.chargeK = k; h.hitDone = false; h.buf = 0; h.combo = 0; h.comboStep = 0; h.comboT = A.dur / sp + 0.45;
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
-    if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
+    if (aim) dir = yawTo(this.aimX - h.x, this.aimZ - h.z);   // 第十批这里写反了 atan2(dz,dx)，鼠标指向偏 90°
     const t = aim ? this._nearest(h.x, h.z, 8.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 7.2, dir);
     if (t) { h.yaw = Math.atan2(t.x - h.x, t.z - h.z); h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 4.2); }
     else { h.yaw = dir; h.lunge = 1.2; }
@@ -582,7 +582,7 @@ export class Game {
     h.state = 'ult'; h.stateT = 0; h.hitDone = false; h.invFrom = 'ult'; h.inv = Math.max(h.inv, ULT_INV);
     const aim = this.input.aim;
     let dir = has ? Math.atan2(wx, wz) : h.yaw;
-    if (aim) dir = Math.atan2(this.aimZ - h.z, this.aimX - h.x);
+    if (aim) dir = yawTo(this.aimX - h.x, this.aimZ - h.z);   // 第十批这里写反了 atan2(dz,dx)，鼠标指向偏 90°
     else { const t = pickEnemyFirst(this.enemies, h.x, h.z, ULT_R, dir); if (t) dir = Math.atan2(t.x - h.x, t.z - h.z); }   // 绝技是范围技，转向最近的敌人更像「往人堆里甩」
     h.yaw = dir;
     h.P.play(HERO_HEAVY.clip, { start: HERO_HEAVY.start, speed: 0.78, loop: false, fade: 0.05, restart: true });

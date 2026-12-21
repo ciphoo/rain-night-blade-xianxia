@@ -28,6 +28,12 @@ export const FRONT_HALF = 1.35;
 // 贴脸豁免：这么近的敌人就算不在扇区里也算数（贴身时不该砍空）
 export const CLOSE = 1.7;
 
+// 朝向角：整个游戏的约定是 yaw = atan2(dx, dz)，前冲向量 = (sin(yaw), cos(yaw))
+// （见 game.js 的 turnTo(h.yaw, atan2(wx, wz)) 与 lungeX/lungeZ）
+// 第十批之前，瞄准那几处误写成 atan2(dz, dx)，等于鼠标指向整体偏了 90°，
+// 这里给一个单一入口，别再写反
+export const yawTo = (dx, dz) => Math.atan2(dx, dz);
+
 // 扇形里最近的敌人（strict = true 时不给贴脸豁免，只认扇区里的）
 export function pickInCone(list, x, z, range, yaw, half, strict) {
   let best = null, bs = 1e9;

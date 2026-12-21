@@ -66,13 +66,59 @@ ok('敌人确实少了', aliveEnemies < room.enemies.length, { alive: aliveEnemi
 ok('A 走过了路', Math.abs(hA.x) > 0.5 || Math.abs(hA.z - 31.5) > 0.5, { x: +hA.x.toFixed(1), z: +hA.z.toFixed(1) });
 ok('内劲攒到了（砍人攒内劲）', hA.qi > 0, hA.qi);
 
+// 找一块远离敌人、而且站得住的地面来演「扶人」：怪会用身体把人挤开，墙也会把人推走，
+// 不控制位置的话测到的就是碰撞而不是扶人规则
+function placePair() {
+  const cands = [];
+  for (let x = -44; x <= 44; x += 4) {
+    for (let z = -44; z <= 44; z += 4) {
+      let near = 1e9;
+      for (const e of room.enemies) { if (e.dead) continue; const d = Math.hypot(e.x - x, e.z - z); if (d < near) near = d; }
+      cands.push({ x, z, near: +near.toFixed(1) });
+    }
+  }
+  cands.sort((a, b) => b.near - a.near);
+  for (const c of cands.slice(0, 16)) {
+    holdPair(c);
+    room.input('pa', { t: 'in', mx: 0, mz: 0 });
+    room.input('pb', { t: 'in', mx: 0, mz: 0 });
+    room.step(TICK);
+    if (Math.hypot(hA.x - c.x, hA.z - c.z) < 0.8 && Math.hypot(hB.x - (c.x + 1), hB.z - c.z) < 0.8) { hB.reviveBy = 0; return c; }
+  }
+  hB.reviveBy = 0;
+  return cands[0];
+}
+
+// 把两个人摆成「A 满血无敌站在旁边、B 倒地」的样子
+function holdPair(c) {
+  hA.x = c.x; hA.z = c.z; hA.vx = hA.vz = 0;
+  hA.hp = hA.maxHp; hA.inv = 2; hA.down = false; hA.dead = false; hA.state = 'idle'; hA.stateT = 0; hA.combo = 0;
+  hB.x = c.x + 1.0; hB.z = c.z; hB.vx = hB.vz = 0;
+  hB.hp = 0; hB.down = true; hB.downT = 22; hB.dead = false; hB.state = 'idle'; hB.stateT = 0;
+}
+
+// ---- 倒地能被队友扶起来 ----// 前面那 20 秒里 B 一直站着不动（不会还手），被路过��怪打倒了 —— 两人局里是「倒地等队友扶」。
+// 这一步显式摆出要测的场景：A 满血站在旁边（扶人期间无敌），B 倒地，验证队友能把人扶起来。
+// 位置要挑一块远离敌人、而且站得住的空地：怪会用身体把人挤开，墙也会把人推走，
+// 不控制位置的话这条断言测的是「碰撞」而不是「扶人规则」。
+const spot = placePair();
+let revived = false;
+for (let i = 0; i < 120; i++) {
+  holdPair(spot);
+  room.input('pa', { t: 'in', mx: 0, mz: 0 });
+  room.input('pb', { t: 'in', mx: 0, mz: 0 });
+  room.step(TICK);
+  if (!hB.down && !hB.dead && hB.hp > 0) { revived = true; break; }
+}
+ok('队友能把倒地的人扶起来', revived, { down: hB.down, dead: hB.dead, hp: hB.hp, spot });
+
 // ---- B 摸箱子 ----
+// 扶起来之后 B 已经有 45% 血了，把他挪到箱子边上搜（搜索期间给无敌，免得被路过��打断搜箱动作）
 const c0 = room.containers[0];
-room.input('pb', { t: 'in', mx: 0, mz: 0 });
-// 把 B 直接放到箱子旁边（省得寻路）
 hB.x = c0.x + 1.0; hB.z = c0.z;
 let opened = false;
 for (let i = 0; i < 90; i++) {
+  hB.inv = 2; hB.hp = hB.maxHp;
   room.input('pb', { t: 'in', mx: 0, mz: 0, search: i % 10 === 0 ? 1 : 0 });
   room.step(TICK);
   if (c0.open) { opened = true; break; }
