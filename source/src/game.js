@@ -77,7 +77,7 @@ export class Game {
     this.thunderT = 9; this.thunderSfx = 0; this.result = null; this.resultShown = false; this.tips = {};
     this.campMsg = ''; this.barkT = 0; this.spawn = { x: -32, z: 33 }; this.exOpenAt = EX_OPEN_AT; this._exHint = '';
     this.raidNo = 0; this.tacT = 0; this.fetches = 0; this.patrol = null; this.fire = null; this.wave2T = 0; this.layout = null;
-    this.reveal = false;   // 第七批：点着烽火台之后全图容器在小地图显形（每局由 props.reset() 重置）
+    this.reveal = false;   // 第七批：点着烽火台之后全图容器在小地图显形（第十批 B6 起：烽火台全灭后由 props._beaconTick 收回；每局由 props.reset() 重置）
     this.alarm = this._mkAlarm(); this.dir = this._mkDir();   // 第八批：递进警戒 / 压力导演（每局在 _clearRaid 里清零）
     this._mkPools(); this._makeHero(); this._mkCones();
     this.props = new Props(this);          // 第六批：场景物件互动（树 / 竹 / 容器）
@@ -855,7 +855,8 @@ export class Game {
       // 第九批：药庐二阶「回春」——每局一次，受致命伤时自动回 35% 气血并短暂无敌
       if (this.meta.bld && this.meta.bld.clinic >= 2 && !this.reviveUsed) {
         this.reviveUsed = true; h.hp = Math.max(1, Math.round(h.maxHp * 0.35)); h.inv = Math.max(h.inv, 1.2); h.invFrom = 'revive';
-        this.ui.float('回春 · 气血回流', h.x, 2.4, h.z, 'heal'); this.audio.sfx('pickup');
+        // 第十批 A4：回春浮字独立样式 + 略微抬高；同时 ui.float 会把叠在一起的浮字自动往上错开，不再压住这次伤害数字
+        this.ui.float('回春 · 气血回流', h.x, 2.55, h.z, 'heal revive'); this.audio.sfx('pickup');
         this.fx.beam(h.x, 0.2, h.z, 0.8, 3.2, [0.55, 1.0, 0.7], 0.5, 0.4);
       } else { h.hp = 0; this._end(false, 'kill'); }
     }

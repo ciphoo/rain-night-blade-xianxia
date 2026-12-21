@@ -29,6 +29,7 @@ const N_FIRE_SRC = 8;                                    // 火光源槽（第�
 const BAM_LOG_LEN = 3.0, BAM_LOG_W = 0.8;                 // 倒竹碰撞体：长 3 米、宽 0.8 米（矮，不挡视线）
 const BAM_TOPPLE_K = 0.4, BAM_TOPPLE_BOSS = 70;           // 倒竹砸人：普通敌人 40% 最大气血 / 寨主 70
 const BEACON_R = 30, BEACON_T = 30, BEACON_USE_R = 2.6, BEACON_RELURE = 5;
+const TRACE_R = 0.35;                                    // 第十批：断竹茬碰撞体半边长（0.7 米见方、0.5 米高，挡人挡路不挡视线）
 // ---- 第八批：声响与火光的可见判定层 ----
 // 判定半径全部收口到 noiseR(base) / lureR(base) 两个函数：_lure 判定、出手前预览、场景里画出来的圈用的是同一个数。
 // 主角自己的脚步与斩击也走同一套「响声引敌」判定（只引没警觉的，不直接拉警报）。
@@ -139,7 +140,7 @@ export class Props {
   _beaconsOff() { for (let i = 0; i < this.beaconT.length; i++) { this.beaconT[i] = 0; this.beaconR[i] = 0; this.w.setBeacon(i, false); } }
   clear() {
     this.fires.length = 0; this.falling.length = 0; this.toppling.length = 0; this.traps.length = 0;
-    for (const s of this.fireSrc) s.intensity = 0; this._beaconsOff();
+    for (const s of this.fireSrc) s.intensity = 0; this._beaconsOff(); this.g.reveal = false;   // 第十批 B6：收局也收回烽火台的显形
     this.signals.length = 0; this.previews.length = 0;
     if (this.ringGeo) { this.ringGeo.setDrawRange(0, 0); if (this.ringMesh) this.ringMesh.visible = false; }
   }
@@ -300,13 +301,17 @@ export class Props {
   }
 
   // ---------------- 第七批：竹丛整丛放倒（第三条用法） ----------------
-  /* 断竹茬：踩废的竹签阵 / 烧完的竹丛 / 放倒的竹丛，根部都留一茬（同一张实例网格，每丛一格） */
+  /* 断竹茬：踩废的竹签阵 / 烧完的竹丛 / 放倒的竹丛，根部都留一茬（同一张实例网格，每丛一格）
+     第十批 B5：断竹茬不再只是一张贴图 —— 补一个 0.7 米见方、0.5 米高的矮碰撞体（挡人挡路、不挡视线、不上小地图），
+     局部重算这一小块寻路；每局开局 applyLayout 会按 solidsOf(L) 重建碰撞表，所以跨局不累积；不新增任何场景对象。 */
   _trace(p) {
     if (p.traced) return;
     p.traced = true;
     this._m.makeRotationY((p.x * 5.3 + p.z * 2.7) % 6.283); this._m.setPosition(p.x, 0, p.z);
     this.w.setSpent(p.stake, this._m); this.stats.traces++;
     this.traces.push({ x: p.x, z: p.z });
+    const r = { x0: p.x - TRACE_R, z0: p.z - TRACE_R, x1: p.x + TRACE_R, z1: p.z + TRACE_R, h: 0.5, sight: false, own: null };
+    this.w.solids.push(r); this._nav(r);
   }
   _topple(p, hx, hz) {
     const g = this.g;
@@ -372,7 +377,7 @@ export class Props {
     if (h.flint <= 0) { g.ui.hint('没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）', 2.2); g.audio.sfx('block'); return 'noflint'; }
     h.flint--; this.stats.flintUsed++; this.stats.beacons++;
     this.w.setBeacon(i, true); this.beaconT[i] = BEACON_T; this.beaconR[i] = BEACON_RELURE;
-    g.reveal = true;   // 全图容器在小地图显形（本局有效）
+    g.reveal = true;   // 全图容器在小地图显形（第十批 B6：点燃期间有效，全部烽火台熄灭后收回；场景里容器本来就一直渲染，不新增场景对象）
     if (g._watchEvent) g._watchEvent('beacon', b.x, b.z);
     const n = this._lure(b.x, b.z, this.lureR(BEACON_R), 'beacon');
     g.audio.sfx('wind'); g.audio.sfx('boom'); g.gfx.flash = Math.max(g.gfx.flash, 0.3);
@@ -387,7 +392,12 @@ export class Props {
       if (this.beaconT[i] <= 0) continue;
       this.beaconT[i] -= dt; this.beaconR[i] -= dt;
       if (this.beaconR[i] <= 0) { this.beaconR[i] = BEACON_RELURE; this._lure(B[i].x, B[i].z, this.lureR(BEACON_R), 'beacon'); }
-      if (this.beaconT[i] <= 0) { this.w.setBeacon(i, false); this._ev('beaconOut', B[i].x, B[i].z, { site: B[i].site }); }
+      if (this.beaconT[i] <= 0) {
+        this.w.setBeacon(i, false);
+        // 第十批 B6：烽火台烧完 → 重算「小地图容器显形」：还有别的烽火台亮着才继续显形，全灭了就收回（原来熄灭也不清 g.reveal）
+        this.g.reveal = this.beaconT.some((t) => t > 0);
+        this._ev('beaconOut', B[i].x, B[i].z, { site: B[i].site, reveal: this.g.reveal });
+      }
     }
   }
 

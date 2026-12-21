@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Input } from './iso.js';
-import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, TALENT_COST, marketOf, shopOf, barterOf, SETS, BLDS, KITS, goalsOf, nextBld, kitOf } from './items.js';
+import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, TALENT_COST, marketOf, shopOf, barterOf, SETS, BLDS, KITS, goalsOf, nextBld, kitOf, recommendKit, recommendBld } from './items.js';
 import { QUALITY } from './gfx.js';
 import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
@@ -19,6 +19,7 @@ const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse
 const isEq = (d) => d.c === 'weapon' || d.c === 'armor' || d.c === 'charm';
 const PAD_KEYS = ['bBag', 'bHeal', 'bSearch', 'bDash', 'bUlt', 'bUse', 'bAtk'];   // 第六批：「用」也一起参与平台角标避让
 const descOf = (d) => d.d || '来历不明';   // 没有文案的物品（老物品 / 坏档里混进来的）不再显示字面量 undefined
+const kitName = (k) => { const K = KITS.find((x) => x.id === k); return K ? K.n : '空手'; };   // 第十批：行装名字（推荐 / 重置提示用）
 
 function chip(id, attrs, cls) {
   const d = ITEMS[id];
@@ -45,6 +46,8 @@ export class UI {
     this.hintT = 0; this.miniT = 0; this._nearC = null;
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._lab = ''; this._cd = -1;
     this._fl = -1; this._pt = 0; this._pn = null; this._pu = null;   // 第六批：火折子数、身边物件的采样计时与缓存
+    // 第十批：A1 开局标题还在时隐藏箭头 / A3 火折减少轻提示 / C 无火折时「用」键状态
+    this.bannerT = 0; this._flTip = 0; this._flDrop = 0; this._bagKey = ''; this._fire = null;
     const mk = $('marks');
     for (let i = 0; i < 36; i++) { const el = document.createElement('i'); el.className = 'mk'; el.textContent = '!'; mk.appendChild(el); this.marks.push(el); }
     const ar = $('arrows');
@@ -59,6 +62,7 @@ export class UI {
   _syncInputMode() {
     const t = this._touchUI();
     $('keys').textContent = t ? '左半屏拖动走位 · 点「斩」出刀、按住蓄力 ·「闪」躲红圈 ·「绝」放绝技 ·「搜」搜刮 ·「药」疗伤 ·「用」推箱 / 点火' : 'WASD 走位 · J / 鼠标左键 出刀（按住蓄力）· 空格 闪避 · L 绝技 · E 搜刮 · Q 服药 · C 用（推箱 / 点火）· Tab 行囊';
+    const tp = document.querySelector('#title .tap'); if (tp) tp.textContent = t ? '轻触屏幕开始' : '点击开始';   // 第十批 C：触屏别再说「点击」
     $('ui').classList.toggle('touchui', t);
     if (this.game && this.game.state === 'raid') show($('pad'), t);
   }
@@ -158,6 +162,7 @@ export class UI {
   showCamp() {
     show($('title'), false); show($('hud'), false); show($('pad'), false); show($('result'), false); show($('bagPanel'), false); show($('stick'), false);
     this.bagOpen = false; this.floats.forEach((f) => f.el.remove()); this.floats.length = 0;
+    this.bannerT = 0; this._orient();
     show($('camp'), true); this.renderCamp();
   }
   showRaid() {
@@ -166,6 +171,7 @@ export class UI {
     this.bagOpen = false; this.bagSel = -1; this.bagDirty = true; this._nearC = null;
     this._hp = -1; this._tl = -1; this._bu = ''; this._val = -1; this._hc = -1; this._ns = ''; this._pr = -3; this._cd = -1;
     this._fl = -1; this._pt = 0; this._pn = null; this._pu = null;   // 第六批：换局重置火折子显示与身边物件缓存
+    this.bannerT = 0; this._flTip = 0; this._flDrop = 0; this._bagKey = ''; this._fire = null;   // 第十批：开局标题 / 火折轻提示 / 用键状态
     this._qi = -1; this._ch = -1; this._bhp = -1; this._bpo = -1; this._bossOn = false; show($('boss'), false);
     this._ak = '';   // 第八批：警戒 / 追兵提示
     this.floats.forEach((f) => f.el.remove()); this.floats.length = 0;
@@ -220,10 +226,18 @@ export class UI {
       const B = k.bld ? BLDS.find((x) => x.id === k.bld) : null;
       h += '<button class="kit' + (on ? ' on' : '') + '" data-act="kit" data-k="' + k.id + '"' + (un ? '' : ' disabled') + '><b>' + k.n + '</b><i>' + (un ? k.d : '未解锁 · 需营造「' + (B ? B.n : '') + '」') + '</i></button>';
     }
-    return h + '</div></div>';
+    // 第十批（B9）：局外重置 / 推荐入口 —— 只改选择的难度、打点与行装，不动任何数值；初始默认（空手 / 不打点 / 闯）下重置按钮禁用
+    const rk = recommendKit(m), dirty = m.kit !== '' || this.bribe !== 0 || this.diff !== 'chuang';
+    h += '</div><div class="kitops"><button class="mini" data-act="kitreco">推荐配置</button><button class="mini" data-act="kitreset"' + (dirty ? '' : ' disabled') + '>重置选择</button>'
+      + '<span class="dim">' + (rk.kit ? '推荐「' + kitName(rk.kit) + '」：' + rk.why : '还没解锁任何行装：先去「寨志」营造一处') + '</span></div></div>';
+    return h;
   }
   _tabLegacy(m) {
-    let h = '<div class="sec">营寨营造 <span class="dim">银 ¥' + m.silver + ' · 用带回的银两与财货</span></div><div class="shop">';
+    const rb = recommendBld(m), rB = rb ? BLDS.find((x) => x.id === rb) : null;
+    const rLv = rB ? ((m.bld && m.bld[rb]) || 0) : 0;
+    let h = '<div class="sec">营寨营造 <span class="dim">银 ¥' + m.silver + ' · 用带回的银两与财货</span></div>'
+      + '<div class="kitops"><button class="mini" data-act="bldreco">推荐营造</button><span class="dim">'
+      + (rB ? '推荐按「望楼 → 火器房 → 暗渠 → 药庐」挑第一座眼下就能建 / 升的：' + rB.n + '（' + (rLv === 0 ? '建一阶' : '升二阶') + '）' : '眼下没有能营造的：先攒够银两 / 财货，或把对应志业做完') + '</span></div><div class="shop">';
     for (const B of BLDS) {
       const lv = (m.bld && m.bld[B.id]) || 0, n = nextBld(m, B.id);
       let pips = ''; for (let i = 0; i < 2; i++) pips += i < lv ? '●' : '○';
@@ -340,6 +354,24 @@ export class UI {
       case 'barter': g.campAct('barter', d.a, d.b); this.renderCamp(); break;
       case 'bld': g.campAct('bld', d.k); this.renderCamp(); break;
       case 'kit': g.campAct('kit', d.k); this.renderCamp(); break;
+      case 'kitreset': {
+        g.campAct('kit', ''); this.bribe = 0; this.diff = 'chuang';
+        g.campMsg = '已重置选择：行装「空手」· 不打点接应（60 秒后到）· 难度「闯」'; this.renderCamp(); click(); break;
+      }
+      case 'kitreco': {
+        const r = recommendKit(g.meta);
+        if (!r.kit) g.campMsg = '还没解锁任何行装：先去「寨志」营造一处（望楼 / 火器房 / 暗渠 / 药庐）';
+        else if (g.campAct('kit', r.kit)) g.campMsg = '已换上推荐行装「' + kitName(r.kit) + '」：' + r.why;
+        else g.campMsg = '推荐的行装暂时选不上（解锁状态可能变了）';
+        this.renderCamp(); click(); break;
+      }
+      case 'bldreco': {
+        const id = recommendBld(g.meta), B = id ? BLDS.find((x) => x.id === id) : null;
+        if (!B) g.campMsg = '眼下没有能营造的：先攒够银两 / 财货，或把对应志业做完';
+        else if (g.campAct('bld', id)) g.campMsg = '推荐营造：已把「' + B.n + '」' + (g.meta.bld[id] >= 2 ? '升到二阶' : '建到一阶');
+        else g.campMsg = '营造没成功（材料可能刚被用掉）';
+        this.renderCamp(); click(); break;
+      }
       case 'reset': if (window.confirm('清空存档？银两、仓库、升级都会没。')) { g.campAct('reset'); this.sel = null; this.renderCamp(); } break;
       case 'note': saveState.dismissed = true; this.renderCamp(); break;
       case 'q': if (this.on.quality) this.on.quality(d.k); this.renderCamp(); click(); break;
@@ -407,18 +439,35 @@ export class UI {
   }
 
   // ---------------- 局内提示 ----------------
-  banner(t) { const el = $('banner'); el.textContent = t; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
+  banner(t) { const el = $('banner'); this.bannerT = 1.9; el.textContent = t; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
   zone(t) { const el = $('zone'); el.textContent = t; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
   hint(t, dur) {
     const el = $('hint'), d = dur || 2;
-    if (el.textContent !== t || this.hintT <= 0) { el.textContent = t; show(el, true); this.hintT = d; } else this.hintT = Math.max(this.hintT, d);
+    if (el.textContent !== t || this.hintT <= 0) {
+      const ch = el.textContent !== t;
+      el.textContent = t; show(el, true); this.hintT = d;
+      if (ch) { el.classList.remove('in'); void el.offsetWidth; el.classList.add('in'); }   // 第十批：换文案时淡入，不再硬切
+    } else this.hintT = Math.max(this.hintT, d);
   }
   float(text, x, y, z, cls) {
     if (this.floats.length > 28) { const o = this.floats.shift(); o.el.remove(); }
     const p = this._proj(x, y, z, this._p); if (!p.ok) return;
     const el = document.createElement('div'); el.className = 'fl ' + cls; el.textContent = text;
     el.style.left = p.x.toFixed(1) + 'px'; el.style.top = p.y.toFixed(1) + 'px';
-    $('floats').appendChild(el); this.floats.push({ el, life: 0.9, max: 0.9 });
+    $('floats').appendChild(el);
+    // 第十批 A4：同一处同时冒出的浮字（例如受击 -N 与「回春」）自动往上错开，不再叠在一起
+    let top = p.y;
+    for (let k = 0; k < 6; k++) {
+      const r = el.getBoundingClientRect(); let moved = false;
+      for (const f of this.floats) {
+        const q = f.el.getBoundingClientRect();
+        if (Math.min(r.right, q.right) <= Math.max(r.left, q.left) || Math.min(r.bottom, q.bottom) <= Math.max(r.top, q.top)) continue;
+        top -= (r.bottom - q.top + 4); el.style.top = top.toFixed(1) + 'px'; moved = true; break;
+      }
+      if (!moved) break;
+    }
+    const life = cls.indexOf('revive') >= 0 ? 1.6 : 0.9;
+    this.floats.push({ el, life, max: life });
   }
   _proj(x, y, z, out) {
     const v = this._v.set(x, y, z).project(this.gfx.camera);
@@ -429,6 +478,7 @@ export class UI {
   // ---------------- 每帧 ----------------
   frame(rdt) {
     const g = this.game; if (!g) return;
+    if (this.bannerT > 0) this.bannerT = Math.max(0, this.bannerT - rdt);   // 第十批 A1：开局标题计时（标题还在时隐藏箭头标注）
     if (g.state !== 'title' && g.state !== 'camp') { this._hud(rdt); this._padAvoid(rdt); }
     const F = this.floats;
     for (let i = F.length - 1; i >= 0; i--) {
@@ -446,9 +496,17 @@ export class UI {
     const tl = Math.ceil(g.timeLeft);
     if (tl !== this._tl) { this._tl = tl; $('clockTxt').textContent = fmt(g.timeLeft); $('clock').classList.toggle('late', g.timeLeft <= 60); }
     const b = g.bag, bu = b.used() + '/' + b.cap(), fl = h.flint || 0;
-    if (bu !== this._bu || g.stat.value !== this._val || fl !== this._fl) {
+    // 第十批 A3：火折子减少时给一次轻提示（就赖在「火折 N」后面 1.6 秒，不抢提示条）
+    if (fl !== this._fl) {
+      if (this._fl >= 0 && fl < this._fl) { this._flTip = 1.6; this._flDrop = fl - this._fl; }
       this._bu = bu; this._val = g.stat.value; this._fl = fl;
-      $('bagInfo').innerHTML = '行囊 <b>' + bu + '</b> 格<br>估值 <b>¥' + g.stat.value + '</b> · 火折 <b>' + fl + '</b>';   // 第六批：火折子（点火用）
+    }
+    if (this._flTip > 0) { this._flTip -= rdt; if (this._flTip < 0) this._flTip = 0; }
+    const bk = bu + '|' + g.stat.value + '|' + fl + '|' + (this._flTip > 0 ? this._flDrop : '');
+    if (bk !== this._bagKey) {
+      this._bagKey = bk; this._bu = bu; this._val = g.stat.value; this._fl = fl;
+      $('bagInfo').innerHTML = '行囊 <b>' + bu + '</b> 格<br>估值 <b>¥' + g.stat.value + '</b> · 火折 <b>' + fl + '</b>'   // 第六批：火折子（点火用）
+        + (this._flTip > 0 ? '<em class="fdelta">火折 ' + this._flDrop + '</em>' : '');
       $('useN').textContent = fl;
     }
     // 第八批：警戒等级 + 撤离点开放后的追兵倒计时
@@ -482,17 +540,33 @@ export class UI {
     if (this._pt <= 0) { this._pt = 0.1; this._pn = g.props && g.state === 'raid' ? g.props.nearest(h.x, h.z, 2.4) : null; }
     const near = g.near, pn = this._pn;
     const ph = g.props && g.props.previewHint && pn ? g.props.previewHint(pn) : null;
-    const ns = (near ? near.kind + (near.lock ? 'L' : '') : '') + '|' + (pn ? pn.type + (pn.pushed ? 'P' : '') + (pn.state === 'stake' ? 'S' : '') : '') + '|' + (ph ? ph.n : -1);
+    const fire = h.flint > 0, needFire = !!pn && (pn.type === 'bamboo' || (pn.type === 'cont' && (pn.pushed || pn.state === 'cover')));
+    const ns = (near ? near.kind + (near.lock ? 'L' : '') : '') + '|' + (pn ? pn.type + (pn.pushed ? 'P' : '') + (pn.state === 'stake' ? 'S' : '') : '') + '|' + (ph ? ph.n : -1) + (fire ? '' : '|N');
     if (ns !== this._ns) {
       this._ns = ns; $('bSearch').classList.toggle('on', !!near);
-      const T = this._touchUI(), u = T ? '点「用」' : '按 C ';
+      const T = this._touchUI(), u = T ? '点「用」' : '按 C ', nof = '没火折子（搜木箱 / 兵器架 / 宝箱可能摸得到）';
       let t = near ? (T ? '点「搜」翻 ' : '按 E 翻 ') + CONT[near.kind].n : '';
-      if (pn) t += (t ? ' · ' : '') + (pn.type === 'tree' ? '拿刀砍倒枯树：砸人、挡箭、挡视线' : pn.type === 'bamboo' ? (pn.state === 'stake' ? u + '点火引敌' : pn.state === 'fallen' ? u + '点火（烧掉倒竹）' : u + '点火引敌 · 轻砍成竹签阵 · 重击整丛放倒') : pn.pushed ? u + '点火（货会烧掉）' : u + '推走当掩体');
+      if (pn) {
+        // 第十批 C：没火折子时不再写「点火引敌」把人往空提示上带，直接写清缺火折 + 还能做什么
+        let a = '';
+        if (pn.type === 'tree') a = '拿刀砍倒枯树：砸人、挡箭、挡视线';
+        else if (pn.type === 'bamboo') {
+          if (pn.state === 'stand') a = (fire ? u + '点火引敌 · ' : nof + ' · ') + '轻砍成竹签阵 · 重击整丛放倒';
+          else if (pn.state === 'stake') a = fire ? u + '点火引敌' : nof;
+          else a = fire ? u + '点火（烧掉倒竹）' : nof;
+        } else if (pn.state === 'stand' && !pn.pushed) a = u + '推走当掩体';
+        else a = fire ? u + '点火（货会烧掉）' : nof;
+        t += (t ? ' · ' : '') + a;
+      }
       // 第八批：出手前就把「会惊动几个人」写清楚（与地面预览圈、_lure 判定同一份数据）
       if (pn && ph) t += ' · ' + (ph.n > 0 ? '会惊动 ' + ph.n + ' 人' : '不会惊动附近的人');
       if (t && g.state === 'raid') this.hint(t, 2.5);
     }
-    if (pn !== this._pu) { this._pu = pn; $('bUse').classList.toggle('on', !!pn && pn.type !== 'tree'); }
+    if (pn !== this._pu || fire !== this._fire) {
+      this._pu = pn; this._fire = fire;
+      $('bUse').classList.toggle('on', !!pn && pn.type !== 'tree' && !(needFire && !fire));
+      $('bUse').classList.toggle('nofire', needFire && !fire);
+    }
     let lab = '', pr = -1;
     if (h.state === 'search' && h.search) { lab = '搜刮 ' + CONT[h.search.c.kind].n; pr = h.search.t / h.search.dur; }
     else if (g.ex && g.exT > 0) { lab = '撤离中 · ' + g.ex.n + (g.exHot ? ' · 有人追，读条减半' : ''); pr = g.exT; }
@@ -570,6 +644,11 @@ export class UI {
   }
   _arrows() {
     const g = this.game, h = g.hero, A = this.arrows; let k = 0, n = 0;
+    // 第十批 A1：开局标题「夜探黑风寨」还亮着时先不画箭头与撤离点标注（原先手机横屏下标题正好压住三个撤离点标注）
+    if (g.state === 'raid' && this.bannerT > 0 && g.raidT < 2.0) {
+      for (let i = 0; i < A.length; i++) if (A[i].style.display !== 'none') A[i].style.display = 'none';
+      return;
+    }
     if (g.state === 'raid') {
       for (const x of g.world.extracts) {
         if (x === g.ex || k >= 3) continue;
@@ -580,6 +659,25 @@ export class UI {
       for (const e of g.enemies) { if (e.dead || !e.alert || n >= 5 || k >= A.length) continue; this._arrow(A[k++], e.x, e.z, null, 'arw en'); n++; }
     }
     for (; k < A.length; k++) if (A[k].style.display !== 'none') A[k].style.display = 'none';
+    // 第十批 C4：同一侧挤着两个撤离点标注时（顶边 / 底边），后一条错开一行，字不叠字
+    const H = this.gfx.h, Ls = [];
+    for (let i = 0; i < k; i++) {
+      const el = A[i]; if (el.style.display === 'none') continue;
+      const b = el.lastChild; if (!b || !b.textContent || el.classList.contains('en')) continue;
+      b.style.top = '';
+      Ls.push({ b, r: b.getBoundingClientRect() });
+    }
+    for (let i = 1; i < Ls.length; i++) {
+      const a = Ls[i];
+      const hit = () => Ls.slice(0, i).some((c) => Math.min(a.r.right, c.r.right) > Math.max(a.r.left, c.r.left) && Math.min(a.r.bottom, c.r.bottom) > Math.max(a.r.top, c.r.top));
+      if (!hit()) continue;
+      let dir = a.r.top < H / 2 ? -1 : 1;
+      if (dir > 0 && a.r.bottom + 18 > H) dir = -1;
+      if (dir < 0 && a.r.top - 18 < 2) dir = 1;
+      for (let lv = 1; lv <= 4 && hit(); lv++) {
+        a.b.style.top = (11 + dir * lv * 18) + 'px'; a.r = a.b.getBoundingClientRect();
+      }
+    }
   }
   /* 小地图（第五批：世界放大到 96m×96m，132px 的全图已经看不清身边的东西）。
      两层画在同一个 132px 框里，不额外占 HUD：

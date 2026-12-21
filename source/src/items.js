@@ -114,6 +114,15 @@ export function setKit(m, k) {
   if (!kitUnlocked(m, k)) return false;
   m.kit = k; return true;
 }
+/* 第十批：按当前解锁与身上补给推荐一套行装（纯函数、只给建议，不改任何数值；按固定优先级取第一套已解锁且合适的） */
+export function recommendKit(m) {
+  const keyN = countOf(m, 'key');
+  if (kitUnlocked(m, 'lock') && keyN === 0) return { kit: 'lock', why: '暗渠已建、身上没钥匙：开局带 1 把铜钥匙开上锁宝箱' };
+  if (kitUnlocked(m, 'med') && countOf(m, 'salve') + countOf(m, 'ration') < 2) return { kit: 'med', why: '药庐已建、补给不足：多带 1 金疮药 + 1 干粮' };
+  if (kitUnlocked(m, 'fire')) return { kit: 'fire', why: '火器房已建：多带 2 枚火折子，点火引敌更宽裕' };
+  if (kitUnlocked(m, 'route')) return { kit: 'route', why: '望楼已建：开局标出全寨宝箱 / 宝库' };
+  return { kit: '', why: '' };
+}
 export function goalVal(m, id) {
   if (id === 'best') return (m.st && m.st.best) || 0;
   return (m.gov && m.gov[id]) || 0;
@@ -152,6 +161,11 @@ export function upgradeBld(m, id) {
   for (const [iid, k] of c.mats) takeItems(m, iid, k);
   m.bld[id] = n.lv + 1;
   return true;
+}
+/* 第十批：推荐营造 —— 按「望楼 / 火器房 / 暗渠 / 药庐」的固定顺序，挑第一座眼下就能建 / 升的（钱、料、志业都够） */
+export function recommendBld(m) {
+  for (const B of BLDS) { const n = nextBld(m, B.id); if (!n.done && n.can) return B.id; }
+  return null;
 }
 
 /* ---------- 营地存档 ---------- */
