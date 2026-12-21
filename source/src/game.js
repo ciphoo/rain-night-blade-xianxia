@@ -516,7 +516,7 @@ export class Game {
       const dx = h.x - e.x, dz = h.z - e.z, d = Math.hypot(dx, dz), m = 0.42 + e.r * 0.9;
       if (d < m && d > 1e-4) { const k = (m - d) / d; h.x += dx * k; h.z += dz * k; }
     }
-    this.world.pushOut(h, 0.42);
+    this.world.pushOut(h, 0.42, true);   // 第十批返工：主角跳过断茬（heroPass），不再被断茬堵住退路；敌人照旧被挡
     this._syncHero(dt, rdt);
   }
   _syncHero(dt, rdt) {

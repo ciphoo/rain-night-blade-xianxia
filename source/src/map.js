@@ -62,6 +62,7 @@ export class World {
     this.fire = { on: false, x: 0, z: 0 }; this.lantern = { on: false, x: 0, z: 0 };   // 随机事件：起火点 / 巡夜队的灯笼（世界层只管显示）
     this._m4 = new THREE.Matrix4(); this._c3 = new THREE.Vector3();
     this._flatA = null; this._flatN = -1; this._flatStamp = -1; this._stamp = 0;   // 第七批：pushOut 用的扁平碰撞体表（每帧重建）
+    this._flatP = null;                                                              // 第十批返工：与 _flatA 并行的 heroPass 标记（断茬只绊敌人不挡主角）
     this.decals = new Decals(128); gfx.scene.add(this.decals.mesh);
     this._build(); this._mkContainers(); this._mkGates(); this._mkBarriers();
     this.nav = new Nav(HALF, [], NAV_RAD);
@@ -448,18 +449,20 @@ export class World {
   _flat() {
     const S = this.solids, n = S.length;
     if (this._flatN === n && this._flatStamp === this._stamp) return this._flatA;
-    let A = this._flatA;
+    let A = this._flatA, P = this._flatP;
     if (!A || A.length < n * 4) A = this._flatA = new Float64Array(Math.max(1024, n * 8));
-    for (let i = 0, j = 0; i < n; i++) { const s = S[i]; A[j++] = s.x0; A[j++] = s.z0; A[j++] = s.x1; A[j++] = s.z1; }
+    if (!P || P.length < n) P = this._flatP = new Uint8Array(Math.max(256, n * 2));
+    for (let i = 0, j = 0; i < n; i++) { const s = S[i]; A[j++] = s.x0; A[j++] = s.z0; A[j++] = s.x1; A[j++] = s.z1; P[i] = s.heroPass ? 1 : 0; }
     this._flatN = n; this._flatStamp = this._stamp;
     return A;
   }
-  pushOut(o, r) {
+  pushOut(o, r, hero) {
     if (o.x < -WALK) o.x = -WALK; else if (o.x > WALK) o.x = WALK;
     if (o.z < -WALK) o.z = -WALK; else if (o.z > WALK) o.z = WALK;
-    const S = this.solids, n = S.length, A = this._flat(), r2 = r * r;
+    const S = this.solids, n = S.length, A = this._flat(), P = this._flatP, r2 = r * r;
     let ox = o.x, oz = o.z;
     for (let it = 0; it < 2; it++) for (let i = 0, j = 0; i < n; i++, j += 4) {
+      if (hero && P[i]) continue;   // 第十批返工：断茬（heroPass）只挡敌人不挡主角
       const x0 = A[j], z0 = A[j + 1], x1 = A[j + 2], z1 = A[j + 3];
       const cx = ox < x0 ? x0 : ox > x1 ? x1 : ox, cz = oz < z0 ? z0 : oz > z1 ? z1 : oz;
       const dx = ox - cx, dz = oz - cz, d2 = dx * dx + dz * dz;

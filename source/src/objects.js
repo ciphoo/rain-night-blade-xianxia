@@ -302,15 +302,18 @@ export class Props {
 
   // ---------------- 第七批：竹丛整丛放倒（第三条用法） ----------------
   /* 断竹茬：踩废的竹签阵 / 烧完的竹丛 / 放倒的竹丛，根部都留一茬（同一张实例网格，每丛一格）
-     第十批 B5：断竹茬不再只是一张贴图 —— 补一个 0.7 米见方、0.5 米高的矮碰撞体（挡人挡路、不挡视线、不上小地图），
-     局部重算这一小块寻路；每局开局 applyLayout 会按 solidsOf(L) 重建碰撞表，所以跨局不累积；不新增任何场景对象。 */
+     第十批 B5：断竹茬不再只是一张贴图 —— 补一个 0.7 米见方、0.5 米高的矮碰撞体（不挡视线、不上小地图），
+     局部重算这一小块寻路；每局开局 applyLayout 会按 solidsOf(L) 重建碰撞表，所以跨局不累积；不新增任何场景对象。
+     第十批返工（B5 改设计）：断茬只绊追兵、不挡主角 —— 碰撞体照样进 solids、照样涂黑寻路格、照样挡敌人，
+     但带 heroPass 标记：主角的 pushOut 会跳过它（刀把挡路的竹丛砍成竹签阵、踩废后原地冒出 0.7 米见方的茬，
+     原来会把主角自己的退路封死：试玩机器人撤离率 9/24、对照C 带出 3 轮只过 1 轮）。 */
   _trace(p) {
     if (p.traced) return;
     p.traced = true;
     this._m.makeRotationY((p.x * 5.3 + p.z * 2.7) % 6.283); this._m.setPosition(p.x, 0, p.z);
     this.w.setSpent(p.stake, this._m); this.stats.traces++;
     this.traces.push({ x: p.x, z: p.z });
-    const r = { x0: p.x - TRACE_R, z0: p.z - TRACE_R, x1: p.x + TRACE_R, z1: p.z + TRACE_R, h: 0.5, sight: false, own: null };
+    const r = { x0: p.x - TRACE_R, z0: p.z - TRACE_R, x1: p.x + TRACE_R, z1: p.z + TRACE_R, h: 0.5, sight: false, own: null, heroPass: true };
     this.w.solids.push(r); this._nav(r);
   }
   _topple(p, hx, hz) {
