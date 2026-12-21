@@ -9,8 +9,7 @@ import { Actor } from './actors.js';
 import { Net } from './net.js';
 import { genLayout } from './sim/layout.js';
 import { RIGHT, FWD } from './sim/iso.js';
-import { EK } from './sim/combat.js';
-import { ALARM_NAME } from './sim/room.js';
+import { EK, ALARM_NAME } from './sim/combat.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 

@@ -13,7 +13,7 @@
 // ============================================================
 import { HALF, WALK, NAV_RAD, START, STATIC, genLayout, solidsOf, mulberry, zoneOf, ZONE_K } from './layout.js';
 import { Nav } from './nav.js';
-import { HERO_ATK, HERO_HEAVY, EK, EN, diffOf } from './combat.js';
+import { HERO_ATK, HERO_HEAVY, EK, EN, ALARM_NAME, diffOf } from './combat.js';
 import { ITEMS, LOOT, defaultMeta, statsOf } from './items.js';
 import { makeFlat, pushOutFlat, sightClear } from './solid.js';
 
@@ -35,7 +35,6 @@ const EXTRACT_HOLD = 2.0;       // 站在撤离点里多久算撤离
 const REVIVE_T = 2.5;           // 扶起倒地队友要多久
 const DOWN_T = 22;              // 倒地没人扶，多久彻底断气
 const ALARM_LV = [0, 1.0, 4.5, 10.0];
-export const ALARM_NAME = ['风平浪静', 'Ⅰ 起疑', 'Ⅱ 搜捕', 'Ⅲ 合围'];
 const BOSS_POISE = 24;
 const HERO_R = 0.42;
 

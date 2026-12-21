@@ -40,4 +40,7 @@ export const EN = {
   boss: { sight: 13, speed: 3.3, walk: 1.4, dmg: 24, hp: 1500, name: '黑风寨主' }
 };
 
+// 警戒等级名（单机与联机共用一套口径）
+export const ALARM_NAME = ['风平浪静', 'Ⅰ 起疑', 'Ⅱ 搜捕', 'Ⅲ 合围'];
+
 export const diffOf = (id) => DIFF.find((d) => d.id === id) || DIFF[1];
