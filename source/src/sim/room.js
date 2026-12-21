@@ -175,6 +175,7 @@ export class Room {
     }
     if (meta && Array.isArray(meta.bag)) m.bag = meta.bag.slice();
     if (meta && typeof meta.kit === 'string') m.kit = meta.kit;
+    if (meta && meta.bld && typeof meta.bld === 'object') m.bld = Object.assign({}, m.bld, meta.bld);   // 行装是否解锁要看营造
     const st = statsOf(m);
     // 带的补给：跟单机一致 —— 行囊里的伤药 + 行装（med 带上金疮药和干粮）。
     // 没有这些的话联机玩家比单机弱一大截（单机开局有 2 罐金疮药 2 份干粮，联机原来一件都没有）。
