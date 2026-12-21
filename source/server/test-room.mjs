@@ -47,13 +47,14 @@ const tgt = nearestEnemy(hA);
 ok('找得到敌人', !!tgt);
 let before = tgt ? tgt.hp : 0;
 let attackFrames = 0;
-for (let i = 0; i < 300; i++) {
+for (let i = 0; i < 900; i++) {   // 900 帧 = 60 秒游戏时间：联机出生点改成布局出生点后（地图边上），走过去要更久
   const t = nearestEnemy(hA);
   if (t) {
     const dx = t.x - hA.x, dz = t.z - hA.z, d = Math.hypot(dx, dz) || 1;
     const inRange = d <= 2.8;
-    // 每 8 帧按一次「斩」（用计数器传按压次数），靠近了就一直按
-    room.input('pa', { t: 'in', mx: d > 2.0 ? dx / d : 0, mz: d > 2.0 ? dz / d : 0, ax: dx / d, az: dz / d, atk: inRange, atkPress: (inRange && i % 8 === 0) ? 1 : 0 });
+    // 每 8 帧按一次「斩」（用计数器传按压次数），靠近了就一直按；血少了就吃药（跟真人一样）
+    const lowHp = hA.hp < hA.maxHp * 0.6;
+    room.input('pa', { t: 'in', mx: d > 2.0 ? dx / d : 0, mz: d > 2.0 ? dz / d : 0, ax: dx / d, az: dz / d, atk: inRange, atkPress: (inRange && i % 8 === 0) ? 1 : 0, heal: (lowHp && i % 8 === 0) ? 1 : 0 });
     if (inRange) attackFrames++;
   }
   room.input('pb', { t: 'in', mx: 0, mz: 0 });

@@ -10,8 +10,12 @@ import { Net } from './net.js';
 import { genLayout } from './sim/layout.js';
 import { RIGHT, FWD } from './sim/iso.js';
 import { EK, ALARM_NAME } from './sim/combat.js';
+import { loadMeta, saveMeta } from './sim/items.js';
+import { applyReward } from './sim/reward.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+/* 名字是玩家自己起的，塞进 innerHTML 前先洗一遍 */
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export class MP {
   constructor(gfx, world, fx, ui, audio, lib, cam, opt = {}) {
@@ -21,6 +25,8 @@ export class MP {
     this.name = opt.name || ('客' + Math.floor(Math.random() * 900 + 100));
     this.base = opt.url || '';
     this.url = '';
+    this.account = opt.account || null;   // 账号：登录了才带 token，结算才知道记到谁名下
+    this.onSave = opt.onSave || null;     // 存档变了：让外面刷新一下界面
 
     this.actors = new Map();     // id -> { a, kind, x, z, yaw, tx, tz, tyaw, st, hp, mx, dead, t }
     this.local = null;           // 本地英雄的影子
@@ -40,6 +46,7 @@ export class MP {
     this.result = null;
     this._v = new THREE.Vector3();
     this._hitFlash = new Map();
+    this._settled = false;     // 一局的结算只记一次（'paid' 事件可能重复到达）
 
     this.net = new Net('');
     this.net.onStatus = (t, k) => {
@@ -72,18 +79,18 @@ export class MP {
       this.status = '找服务端地址…'; this._hud();
       base = await this._discover();
     }
-    // 登录过的人用账号名进房（等一下账号自动续上，最多 1.2 秒）
-    if (!this.name) {
-      const t0 = Date.now();
-      while (Date.now() - t0 < 1200) {
-        const a = typeof window !== 'undefined' && window.__G && window.__G.account;
-        if (a && a.name) { this.name = a.name; break; }
-        await new Promise((r) => setTimeout(r, 60));
-      }
+    // 账号：等它自动续上（最多 2.5 秒）。续上了就把账号名当昵称、把 token 带给服务端，
+    // 结算时服务端才知道该把这局的收获记到哪个账号名下。
+    const acct = this.account;
+    if (acct) {
+      if (acct.ready) { try { await Promise.race([acct.ready, new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* 连不上就当没登录 */ } }
+      if (!this.name && acct.name) this.name = acct.name;
     }
     if (!base) base = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787/ws';
     this.base = base;
     this.url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'room=' + encodeURIComponent(this.room) + '&name=' + encodeURIComponent(this.name);
+    // 登录了就把账号 token 带上：结算时服务端才知道该把这局的收获记到哪个账号
+    if (acct && acct.token) this.url += '&token=' + encodeURIComponent(acct.token);
     this.net.url = this.url;
     this.status = '连接中…'; this._hud();
     this.net.connect();
@@ -124,6 +131,7 @@ export class MP {
 <div id="mpPlayers" class="p"></div>
 <div id="mpSelf" class="p"></div>
 <div id="mpWorld" class="p"></div>
+<div id="mpPay" class="p"></div>
 <button id="mpStart">开始副本</button>`;
     document.body.appendChild(el);
     this.hud = el;
@@ -221,7 +229,7 @@ export class MP {
 <div class="row"><span class="dim">撤离</span><span>${ex}</span></div>`;
     const p = this.hud.querySelector('#mpPlayers');
     if (p && this.heroes) {
-      p.innerHTML = this.heroes.map((h) => `<div class="row"><span>${h.name}${h.id === this.me ? '（你）' : ''}</span><span>${Math.max(0, h.hp)}/${h.maxHp}${h.down ? ' 倒地' : ''}${h.out ? ' 已撤' : ''}</span></div>`).join('');
+      p.innerHTML = this.heroes.map((h) => `<div class="row"><span>${esc(h.name)}${h.id === this.me ? '（你）' : ''}</span><span>${Math.max(0, h.hp)}/${h.maxHp}${h.down ? ' 倒地' : ''}${h.out ? ' 已撤' : ''}</span></div>`).join('');
     }
     const sf = this.hud.querySelector('#mpSelf');
     if (sf && me) {
@@ -262,8 +270,39 @@ export class MP {
       case 'revive': A.sfx('pickup'); this.ui.banner('队友被扶起来了'); break;
       case 'out': A.sfx('clear'); this.ui.banner('撤离成功'); break;
       case 'over': A.sfx(ev.ok ? 'clear' : 'dead'); this.ui.banner(ev.ok ? '全员撤离' : '任务失败'); break;
+      case 'paid': this._settle(ev.rows || []); break;
       default: break;
     }
+  }
+
+  // ---------------- 结算写回存档 ----------------
+  /* 一局打完，服务端发奖（rows 里每人一份：带了几件货、货值、杀了几个人、写没写进账号）。
+     · 服务端写进云端档了 → 重新拉一次档，以服务端为准（本地那份会被替换掉）
+     · 服务端没能写（没登录 / 账号上还没档）→ 写本机这份（登录了的话，后端会把它推上去） */
+  async _settle(rows) {
+    if (this._settled || !rows || !rows.length) return;
+    const me = rows.find((r) => r.id === this.me);
+    if (!me) return;
+    this._settled = true;
+    this._hudPay(rows);
+    const acct = this.account;
+    if (me.saved) {
+      if (acct) { const t = await acct.refresh(); if (t && this.onSave) this.onSave(); }
+      this._say('结算：带出 ' + (me.items || 0) + ' 件 · ¥' + (me.value || 0) + '（已记进账号）');
+      return;
+    }
+    const m = loadMeta();
+    const sum = applyReward(m, me);
+    saveMeta(m);
+    if (this.onSave) this.onSave();
+    this._say('结算：带出 ' + (sum ? sum.items : 0) + ' 件 · ¥' + (me.value || 0) + (acct && acct.logged ? '（先存在本机）' : '（未登录，存在本机）'));
+  }
+
+  _hudPay(rows) {
+    const el = this.hud && this.hud.querySelector('#mpPay');
+    if (!el) return;
+    el.innerHTML = '<div class="row"><span class="dim">结算</span><span></span></div>' + rows.map((r) =>
+      `<div class="row"><span>${esc(r.name)}${r.id === this.me ? '（你）' : ''}</span><span>${r.out ? '撤离' : '没撤出去'} · ${r.items || 0} 件 · ¥${r.value || 0}${r.saved ? ' · 已入账号' : ' · 只在本机'}</span></div>`).join('');
   }
 
   // ---------------- 每帧 ----------------

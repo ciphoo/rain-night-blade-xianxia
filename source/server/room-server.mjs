@@ -19,7 +19,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachWS } from './ws.mjs';
-import { Auth } from './auth.mjs';
+import { Auth, SAVE_SLOT } from './auth.mjs';
+import { payRoom } from './payout.mjs';
 import { Room, TICK, PROTO } from '../src/sim/room.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -167,10 +168,20 @@ attachWS(server, '/ws', (conn, req) => {
   const roomId = (url.searchParams.get('room') || 'default').slice(0, 32);
   const name = (url.searchParams.get('name') || '').slice(0, 16);
   const diff = url.searchParams.get('diff') || 'chuang';
+  // 登录了就把 token 带上来：结算时服务端才知道该把这局的收获记到哪个账号
+  const tok = (url.searchParams.get('token') || '').slice(0, 64);
+  const acct = tok ? auth.userOf(tok) : null;
+  // 带上这个号自己的存档：联机角色要用玩家自己的装备和行囊里的伤药，
+  // 不然联机角色永远是白板装备 + 没有药（比单机弱一大截）。
+  let meta = null;
+  if (acct) {
+    const raw = auth.getSave(tok, SAVE_SLOT);
+    if (raw) { try { const m = JSON.parse(raw); if (m && typeof m === 'object') meta = m; } catch (e) { meta = null; } }
+  }
 
   const room = getRoom(roomId, diff);
   const pid = 'p' + Math.random().toString(36).slice(2, 9);
-  const r = room.join(pid, name || pid, null);
+  const r = room.join(pid, name || pid, meta);
   if (!r.ok) {
     conn.send(JSON.stringify({ k: 'err', why: r.why }));
     conn.close(1000, r.why);
@@ -181,7 +192,9 @@ attachWS(server, '/ws', (conn, req) => {
   conn.room = room;
   if (!room._conns) room._conns = new Set();
   room._conns.add(conn);
-  log('join', pid, name || pid, '-> room', roomId, '(' + room.players.size + '/' + room.maxPlayers + ')');
+  if (!room._accts) room._accts = new Map();
+  if (acct) room._accts.set(pid, { token: tok, name: acct.name });
+  log('join', pid, name || pid, '-> room', roomId, '(' + room.players.size + '/' + room.maxPlayers + ')', acct ? ('账号 ' + acct.name) : '');
 
   conn.send(JSON.stringify({ k: 'welcome', id: pid, room: roomId, diff: room.diff.id, seed: room.seed, proto: PROTO, n: room.players.size }));
 
@@ -200,6 +213,7 @@ attachWS(server, '/ws', (conn, req) => {
 
   conn.on('close', () => {
     if (room._conns) room._conns.delete(conn);
+    if (room._accts) room._accts.delete(pid);
     room.leave(pid);
     if (room.players.size === 0) room._idleAt = Date.now();
     log('leave', pid, 'room', roomId, '(' + room.players.size + ')');
@@ -210,6 +224,13 @@ attachWS(server, '/ws', (conn, req) => {
 const timer = setInterval(() => {
   for (const [id, room] of rooms) {
     if (room.state === 'raid') room.step(TICK);
+    // 一局打完：服务端发奖（写进账号的云端档），再把发奖结果广播给客户端
+    if (room.state === 'over' && !room._paid) {
+      room._paid = true;
+      const rows = payRoom(room, room._accts, auth);
+      for (const r of rows) log('pay', r.name, 'saved=' + r.saved, 'items=' + r.items, 'value=' + r.value, r.why || '');
+      room._ev({ k: 'paid', rows });
+    }
     if (!room._conns || !room._conns.size) { room.snapshot(); continue; }   // 没人也把事件清掉，别攒着
     const msg = JSON.stringify(room.snapshot());
     for (const conn of room._conns) conn.send(msg);

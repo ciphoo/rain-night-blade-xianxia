@@ -49,7 +49,8 @@ ui.game = game;
 const account = new Account();
 ui.account = account;
 account.onchange = () => { if (ui.acctPaint) ui.acctPaint(); };
-account.init().then((u) => { if (u) game.reloadMeta(); }).catch(() => { /* 连不上就当没登录 */ });
+// ready：自动续上登录的 promise（联机模式要等它，免得结算的时候还没挂上账号）
+account.ready = account.init().then((u) => { if (u) game.reloadMeta(); return u; }).catch(() => null);
 
 /* 联机副本：地址栏加 ?mp（可带 &room=房号）就走联机模式，单机那套逻辑不启动 */
 const Q = new URLSearchParams(location.search);
@@ -57,7 +58,9 @@ const MPMODE = Q.has('mp');
 const mp = MPMODE ? new MP(gfx, world, fx, ui, audio, lib, cam, {
   room: Q.get('room') || 'rain',
   name: Q.get('name') || '',
-  url: Q.get('ws') || ''
+  url: Q.get('ws') || '',
+  account,                                  // 结算写回账号存档用
+  onSave: () => game.reloadMeta()           // 存档变了刷新一下（联机结算之后）
 }) : null;
 
 let paused = false;

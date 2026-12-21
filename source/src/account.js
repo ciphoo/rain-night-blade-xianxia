@@ -38,7 +38,10 @@ export class Account {
     this.queue = new Map();    // 待同步：slot -> raw
     this.syncing = false;
     this.onchange = null;      // 登录状态变了就回调（UI 刷新用）
-    this._tryLs(TOK_KEY);
+    // 上次登录的凭证：token + 用户名，从 localStorage 读回来，下次打开页面自动续上
+    // （以前这里只是读了一下就把结果丢了 → 自动登录从来没生效过，每次都得重新输密码）
+    this.token = this._tryLs(TOK_KEY) || '';
+    this.name = this._tryLs(NAME_KEY) || '';
   }
 
   // ---------------- 小工具 ----------------
@@ -189,4 +192,23 @@ export class Account {
 
   // 联机结算之后调用：把最新的一版立刻推上去（不等后台队列）
   flush() { return new Promise((res) => { if (!this.queue.size) return res(false); this._sync(); setTimeout(res, 600); }); }
+
+  // 联机结算之后调用：服务端把这一局的收获写进云端档了 → 重新拉一次，以服务端为准
+  // （只读，不推送；拉回来直接进内存缓存，之后客户端再写档就带着这份收获）
+  async refresh() {
+    if (!this.token) return null;
+    try {
+      const base = await this.apiBase();
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch(base + '/api/save?slot=' + encodeURIComponent(SAVE_KEY), { headers: { 'authorization': 'Bearer ' + this.token }, signal: ctl.signal });
+      clearTimeout(timer);
+      if (!r.ok) return null;
+      const t = await r.text();
+      if (!t) return null;
+      this.cache.set(SAVE_KEY, t);
+      if (this.onchange) this.onchange();
+      return t;
+    } catch (e) { return null; }
+  }
 }

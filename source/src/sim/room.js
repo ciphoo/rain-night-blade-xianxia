@@ -14,7 +14,7 @@
 import { HALF, WALK, NAV_RAD, START, STATIC, genLayout, solidsOf, mulberry, zoneOf, ZONE_K } from './layout.js';
 import { Nav } from './nav.js';
 import { HERO_ATK, HERO_HEAVY, EK, EN, ALARM_NAME, diffOf } from './combat.js';
-import { ITEMS, LOOT, defaultMeta, statsOf } from './items.js';
+import { ITEMS, LOOT, defaultMeta, statsOf, kitOf } from './items.js';
 import { makeFlat, pushOutFlat, sightClear } from './solid.js';
 import { pickInCone, pickEnemyFirst, yawTo } from './aim.js';
 
@@ -146,12 +146,15 @@ export class Room {
       this._spawn(s.kind, p[0], p[1], s.route);
     }
     // 玩家归位
+    // 出生点跟单机一致：用布局的出生点（离「今夜开放的撤离点」远的那一侧），
+    // 不要用 START（0,31.5，那是营地的位置，正好在寨子外圈的守军堆里 —— 联机玩家开局几秒就被围死）。
+    const sp = this.layout.spawn || START;
     let k = 0;
     for (const id of this.order) {
       const h = this.players.get(id);
-      h.x = START.x + (k % 2 ? 1.4 : -1.4); h.z = START.z + (k > 1 ? 1.6 : 0);
+      h.x = sp.x + (k % 2 ? 1.4 : -1.4); h.z = sp.z + (k > 1 ? 1.6 : 0);
       h.vx = h.vz = 0; h.state = 'idle'; h.stateT = 0; h.dead = false; h.down = false; h.hp = h.maxHp;
-      h.bag = []; h.kills = 0; h.looted = 0; h.value = 0; h.in.atk = false; h.in.atkPrev = false;
+      h.bag = []; h.supply = (h.supply0 || []).slice(); h.kills = 0; h.looted = 0; h.value = 0; h.in.atk = false; h.in.atkPrev = false;
       h.atkPress = 0; h.buf = 0; h.wDash = 0; h.wUlt = 0; h.wHeal = 0; h.wSearch = 0;
       k++;
     }
@@ -170,7 +173,15 @@ export class Room {
       m.equip.armor = meta.equip.armor || m.equip.armor;
       if (Array.isArray(meta.equip.charm)) m.equip.charm = meta.equip.charm.slice(0, 2);
     }
+    if (meta && Array.isArray(meta.bag)) m.bag = meta.bag.slice();
+    if (meta && typeof meta.kit === 'string') m.kit = meta.kit;
     const st = statsOf(m);
+    // 带的补给：跟单机一致 —— 行囊里的伤药 + 行装（med 带上金疮药和干粮）。
+    // 没有这些的话联机玩家比单机弱一大截（单机开局有 2 罐金疮药 2 份干粮，联机原来一件都没有）。
+    // 注意：补给单独放 supply，不混进 bag —— bag 是这一趟搜到的货，结算时只有它能写进存档。
+    const supply = [];
+    for (const it of (m.bag || [])) { const d = ITEMS[it]; if (d && d.c === 'use') supply.push(it); }
+    if (kitOf(m) === 'med') { supply.push('salve', 'ration'); }
     return {
       id, name: name || ('客' + id), meta: m, st,
       x: START.x, z: START.z, y: 0, yaw: Math.PI, vx: 0, vz: 0,
@@ -182,7 +193,7 @@ export class Room {
       qi: 0, readyT: 0, chargeT: 0, chargeFull: false, holdT: 0, prevAtk: false,
       ultHit: false, atkDmg: 1, chargeK: 0, gx: 0, gz: 0, atkPress: 0,
       wDash: 0, wUlt: 0, wHeal: 0, wSearch: 0, wUse: 0,
-      flint: this.diff.flint, bag: [], kills: 0, looted: 0, value: 0,
+      flint: this.diff.flint, bag: [], supply, supply0: supply.slice(), kills: 0, looted: 0, value: 0,
       down: false, downT: 0, dead: false, deadT: 0, reviveBy: 0, exT: 0, out: false,
       in: { mx: 0, mz: 0, ax: 0, az: 0, atk: false, atkPrev: false },
       seq: 0, lastSeen: 0
@@ -427,7 +438,7 @@ export class Room {
       const d = Math.hypot(e.x - h.x, e.z - h.z);
       if (d > reach) continue;
       const nx = (e.x - h.x) / (d || 1), nz = (e.z - h.z) / (d || 1);
-      this._damage(e, dmg, nx, nz, true, false, 0, true);
+      this._damage(e, dmg, nx, nz, true, false, 0, true, h.id);
       n++;
     }
     this._ev({ k: 'ultHit', id: h.id, n });
@@ -435,10 +446,17 @@ export class Room {
   }
 
   _heal(h) {
-    const i = h.bag.findIndex((id) => ITEMS[id] && ITEMS[id].c === 'use' && ITEMS[id].use === 'heal');
+    // 先用这一趟搜到的药，没有再用身上带的补给
+    let i = h.bag.findIndex((id) => ITEMS[id] && ITEMS[id].c === 'use' && ITEMS[id].use === 'heal');
+    let from = 'bag';
+    if (i < 0) {
+      i = (h.supply || []).findIndex((id) => ITEMS[id] && ITEMS[id].c === 'use' && ITEMS[id].use === 'heal');
+      from = 'supply';
+    }
     if (i < 0 || h.hp >= h.maxHp) return false;
-    const it = ITEMS[h.bag[i]];
-    h.bag.splice(i, 1);
+    const id = from === 'bag' ? h.bag[i] : h.supply[i];
+    const it = ITEMS[id];
+    if (from === 'bag') h.bag.splice(i, 1); else h.supply.splice(i, 1);
     h.hp = Math.min(h.maxHp, h.hp + (it.amt || 0));
     this._ev({ k: 'heal', id: h.id, hp: h.hp });
     return true;
@@ -502,7 +520,7 @@ export class Room {
       const crit = ready || this.rng() < (h.st.crit || 0);
       let dmg = h.st.dmg * h.atkDmg * (crit ? 1.8 : 1) * (back ? 4 : 1);
       dmg = Math.max(1, Math.round(dmg));
-      this._damage(e, dmg, nx, nz, heavy, crit, 0, false);
+      this._damage(e, dmg, nx, nz, heavy, crit, 0, false, h.id);
       landed = true;
       qi += back ? QI_GAIN.back : (ck > 0 ? QI_GAIN.charge : heavy ? QI_GAIN.heavy : QI_GAIN.light);
       if (crit && h.st.critHeal > 0 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + h.st.critHeal);
@@ -515,7 +533,7 @@ export class Room {
     }
   }
 
-  _damage(e, dmg, nx, nz, heavy, crit, qi, isUlt) {
+  _damage(e, dmg, nx, nz, heavy, crit, qi, isUlt, src) {
     e.hp -= dmg;
     e.flash = 0.2;
     e.alert = true; e.see = 1; e.lostT = 0; e.mark = '!';
@@ -527,15 +545,17 @@ export class Room {
       if (e.poise <= 0) { e.poise = BOSS_POISE; e.poiseT = 1.7; e.state = 'break'; e.stateT = 0; this._ev({ k: 'bossBreak', id: e.id }); }
     }
     this._ev({ k: 'hit', id: e.id, dmg, crit, heavy, ult: !!isUlt, x: e.x, z: e.z });
-    if (e.hp <= 0) this._kill(e, nx, nz, heavy);
+    if (e.hp <= 0) this._kill(e, nx, nz, heavy, src);
     else this._heat(0.25 * this.diff.noise, e.x, e.z, 'kill');
   }
 
-  _kill(e, nx, nz, heavy) {
+  _kill(e, nx, nz, heavy, src) {
     e.dead = true; e.deadT = 0; e.hp = 0;
     this.alarm.kills++;
     this._heat(0.9 * this.diff.noise, e.x, e.z, 'kill');
-    for (const id of this.order) { const h = this.players.get(id); if (h) h.kills++; }
+    // 击杀记在出刀的人头上（以前是全房间的人一起加，写回存档时会重复计数）
+    if (src) { const k = this.players.get(src); if (k) k.kills++; }
+    else { for (const id of this.order) { const h = this.players.get(id); if (h) h.kills++; } }
     // 掉一件货（按难度和区域）
     const zk = ZONE_K[zoneOf(e.z)] || 1;
     const drop = this._roll(e.kind === 'boss' ? 'boss' : (this.rng() < 0.5 ? 'corpse' : 'crate'), this.diff.loot * 0.5, zk);
@@ -838,9 +858,10 @@ export class Room {
   _over(ok, why) {
     if (this.state === 'over') return;
     this.state = 'over';
+    // bag = 玩家这一趟行囊里剩下的东西（撤出去了才算数，写回存档时进仓库）
     this.result = {
       ok, why,
-      players: [...this.players.values()].map((h) => ({ id: h.id, name: h.name, value: h.value, kills: h.kills, looted: h.looted, out: h.out, dead: h.dead }))
+      players: [...this.players.values()].map((h) => ({ id: h.id, name: h.name, value: h.value, kills: h.kills, looted: h.looted, out: h.out, dead: h.dead, bag: h.bag.slice() }))
     };
     this._ev({ k: 'over', ok, why, result: this.result });
   }

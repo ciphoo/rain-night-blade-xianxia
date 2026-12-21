@@ -15,9 +15,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { applyReward } from '../src/sim/reward.js';
 
 const NAME_RE = /^[\w一-龥.-]{1,24}$/;
 const MIN_PW = 6, MAX_PW = 64;
+export const SAVE_SLOT = 'rainblade25d.v1';
 
 export class Auth {
   constructor(dir) {
@@ -68,7 +70,7 @@ export class Auth {
     const key = name.toLowerCase();
     if (this.data.accounts[key]) return { ok: false, why: '这个用户名已经有人用了' };
     const salt = this._newSalt();
-    const acc = { name, salt, hash: this._hash(password, salt), created: Date.now(), saves: {} };
+    const acc = { name, salt, hash: this._hash(password, salt), created: Date.now(), saves: {}, pending: {} };
     this.data.accounts[key] = acc;
     const token = this._token();
     this.data.tokens[token] = key;
@@ -120,6 +122,26 @@ export class Auth {
     if (!acc.saves) acc.saves = {};
     acc.saves[slot] = String(raw);
     return this._save();
+  }
+
+  // 联机结算发奖：把这一趟的奖励写进这个账号的存档（服务端权威，客户端改不出收益）
+  // 账号上还没有档 → 不写（返回 null）：客户端那份本地档才是完整的，让它自己推上来，
+  // 免得服务端用一份空档把人家的进度盖掉。
+  addReward(token, slot, row) {
+    const u = this.userOf(token);
+    if (!u) return null;
+    const acc = this.data.accounts[u.name.toLowerCase()];
+    if (!acc) return null;
+    const v = acc.saves ? acc.saves[slot] : null;
+    if (typeof v !== 'string' || !v) return null;
+    let m = null;
+    try { m = JSON.parse(v); } catch (e) { return null; }
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
+    const sum = applyReward(m, row);
+    if (!sum) return null;
+    acc.saves[slot] = JSON.stringify(m);
+    if (!this._save()) return null;
+    return sum;
   }
 
   // 登出：作废这个 token（别的设备不受影响）
