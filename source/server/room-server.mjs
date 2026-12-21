@@ -1,0 +1,149 @@
+// ============================================================
+// 雨夜刀 · 联机房间服务端（零依赖 Node）
+//
+//   node server/room-server.mjs [--port 8787] [--host 0.0.0.0]
+//
+// 房间是权威的：客户端只发「意图」（往哪走 / 是不是在按斩），服务器算结果再广播快照。
+// 同一个房间 = 一局合作副本：共享地图、共享敌人、共享容器，各人各的行囊。
+//
+// 协议（JSON over WebSocket，路径 /ws）：
+//   上行  {t:'in', mx, mz, ax, az, atk, dash, ult, use, heal, search, seq}
+//         {t:'start'}          房主开局
+//         {t:'ping'}
+//   下行  {k:'s', ...}         每 tick 的房间快照（英雄 / 敌人 / 容器 / 事件）
+//         {k:'welcome', id, room, diff, open}
+//         {k:'err', why}
+// ============================================================
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { attachWS } from './ws.mjs';
+import { Room, TICK, PROTO } from '../src/sim/room.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const argv = process.argv.slice(2);
+const argOf = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
+
+const PORT = Number(process.env.PORT || argOf('--port', 8787));
+const HOST = process.env.HOST || argOf('--host', '0.0.0.0');
+const DIST = path.resolve(__dirname, '..', 'dist');
+const IDLE_MS = 90 * 1000;          // 空房间多久回收
+
+// ---------------- 房间表 ----------------
+const rooms = new Map();
+
+function getRoom(id, diff) {
+  let r = rooms.get(id);
+  if (!r) {
+    r = new Room({ id, diff: diff || 'chuang', seed: (Math.random() * 0xffffffff) >>> 0 });
+    rooms.set(id, r);
+    log('room created', id, 'diff=' + r.diff.id, 'seed=' + r.seed);
+  }
+  return r;
+}
+
+function sweep() {
+  const now = Date.now();
+  for (const [id, r] of rooms) {
+    if (r.players.size === 0 && r.state !== 'lobby') { r.state = 'over'; }
+    if (r.players.size === 0 && (r._idleAt || 0) && now - r._idleAt > IDLE_MS) {
+      log('room recycled', id);
+      rooms.delete(id);
+    }
+  }
+}
+
+// ---------------- 日志 ----------------
+function log(...a) {
+  const t = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  console.log('[' + t + ']', ...a);
+}
+
+// ---------------- HTTP ----------------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' };
+
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname === '/health' || url.pathname === '/') {
+    const body = JSON.stringify({
+      ok: true, proto: PROTO, tickHz: Math.round(1 / TICK), rooms: [...rooms.values()].map((r) => ({ id: r.id, st: r.state, n: r.players.size, diff: r.diff.id }))
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+    res.end(body);
+    return;
+  }
+  // 静态：把构建好的试玩站也挂上（方便腾讯云上一台机器全包）
+  let p = path.join(DIST, url.pathname === '/' ? 'index.html' : url.pathname);
+  if (!p.startsWith(DIST)) { res.writeHead(403); res.end('forbidden'); return; }
+  fs.readFile(p, (err, buf) => {
+    if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'application/octet-stream' });
+    res.end(buf);
+  });
+});
+
+// ---------------- WebSocket ----------------
+attachWS(server, '/ws', (conn, req) => {
+  const url = new URL(req.url, 'http://x');
+  const roomId = (url.searchParams.get('room') || 'default').slice(0, 32);
+  const name = (url.searchParams.get('name') || '').slice(0, 16);
+  const diff = url.searchParams.get('diff') || 'chuang';
+
+  const room = getRoom(roomId, diff);
+  const pid = 'p' + Math.random().toString(36).slice(2, 9);
+  const r = room.join(pid, name || pid, null);
+  if (!r.ok) {
+    conn.send(JSON.stringify({ k: 'err', why: r.why }));
+    conn.close(1000, r.why);
+    return;
+  }
+  room._idleAt = 0;
+  conn.playerId = pid;
+  conn.room = room;
+  if (!room._conns) room._conns = new Set();
+  room._conns.add(conn);
+  log('join', pid, name || pid, '-> room', roomId, '(' + room.players.size + '/' + room.maxPlayers + ')');
+
+  conn.send(JSON.stringify({ k: 'welcome', id: pid, room: roomId, diff: room.diff.id, seed: room.seed, proto: PROTO, n: room.players.size }));
+
+  conn.on('message', (txt) => {
+    let m;
+    try { m = JSON.parse(txt); } catch (e) { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'in') room.input(pid, m);
+    else if (m.t === 'start') {
+      if (room.players.size === 0) return;
+      // 房主 = 第一个进来的人
+      if (room.order[0] !== pid) { conn.send(JSON.stringify({ k: 'err', why: '只有房主能开局' })); return; }
+      if (!room.start()) conn.send(JSON.stringify({ k: 'err', why: '开不了' }));
+    } else if (m.t === 'ping') conn.send(JSON.stringify({ k: 'pong', t: Date.now() }));
+  });
+
+  conn.on('close', () => {
+    if (room._conns) room._conns.delete(conn);
+    room.leave(pid);
+    if (room.players.size === 0) room._idleAt = Date.now();
+    log('leave', pid, 'room', roomId, '(' + room.players.size + ')');
+  });
+});
+
+// ---------------- 主循环 ----------------
+const timer = setInterval(() => {
+  for (const [id, room] of rooms) {
+    if (room.state === 'raid') room.step(TICK);
+    if (!room._conns || !room._conns.size) { room.snapshot(); continue; }   // 没人也把事件清掉，别攒着
+    const msg = JSON.stringify(room.snapshot());
+    for (const conn of room._conns) conn.send(msg);
+  }
+  sweep();
+}, 1000 / (1 / TICK));
+
+server.on('listening', () => {
+  const addr = server.address();
+  log('雨夜刀联机服务端已启动  ws://' + (HOST === '0.0.0.0' ? '127.0.0.1' : HOST) + ':' + addr.port + '/ws');
+});
+
+server.listen(PORT, HOST, () => {
+  log('listening on', HOST + ':' + PORT, '  health: /health');
+});

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Builder, rng, sway, Decals, Flag, seeThrough, SEE } from './props.js';
-import { Nav } from './nav.js';
-import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf, OUTER, OUTER_BAMBOO, TREES, GATE_X, GATE_LIGHT_X, EXTRACT_X, BEACONS } from './layout.js';
+import { Nav } from './sim/nav.js';
+import { makeFlat, pushOutFlat, sightClear as sightClearIn, rayDist as rayDistIn } from './sim/solid.js';
+import { HALF, FORT_Z, WALK, NAV_RAD, START, SPAWNS, STATIC, LIGHTS, N_CONT, N_BAMBOO, genLayout, solidsOf, OUTER, OUTER_BAMBOO, TREES, GATE_X, GATE_LIGHT_X, EXTRACT_X, BEACONS } from './sim/layout.js';
 
 // ============================================================
 // 地图：南竹林 → 中荒村 → 北黑风寨。X 东、Z 南；寨墙在 z = -12
@@ -447,59 +448,23 @@ export class World {
      原来 pushOut 是「每个敌人 × 2 遍 × 全部碰撞体」地读对象属性 —— 物件系统每局塞进来的倒木 / 推过的箱子 /
      倒竹形状不一，V8 的属性访问会退化成多态，满载时这一项吃到 4.4 ms/帧；扁平数组是单态的。 */
   _flat() {
-    const S = this.solids, n = S.length;
-    if (this._flatN === n && this._flatStamp === this._stamp) return this._flatA;
-    let A = this._flatA, P = this._flatP;
-    if (!A || A.length < n * 4) A = this._flatA = new Float64Array(Math.max(1024, n * 8));
-    if (!P || P.length < n) P = this._flatP = new Uint8Array(Math.max(256, n * 2));
-    for (let i = 0, j = 0; i < n; i++) { const s = S[i]; A[j++] = s.x0; A[j++] = s.z0; A[j++] = s.x1; A[j++] = s.z1; P[i] = s.heroPass ? 1 : 0; }
+    const n = this.solids.length;
+    if (this._flatN === n && this._flatStamp === this._stamp) return this._flatF;
+    const old = this._flatF;
+    this._flatF = makeFlat(this.solids, old && old.A, old && old.P);
     this._flatN = n; this._flatStamp = this._stamp;
-    return A;
+    return this._flatF;
   }
   pushOut(o, r, hero) {
-    if (o.x < -WALK) o.x = -WALK; else if (o.x > WALK) o.x = WALK;
-    if (o.z < -WALK) o.z = -WALK; else if (o.z > WALK) o.z = WALK;
-    const S = this.solids, n = S.length, A = this._flat(), P = this._flatP, r2 = r * r;
-    let ox = o.x, oz = o.z;
-    for (let it = 0; it < 2; it++) for (let i = 0, j = 0; i < n; i++, j += 4) {
-      if (hero && P[i]) continue;   // 第十批返工：断茬（heroPass）只挡敌人不挡主角
-      const x0 = A[j], z0 = A[j + 1], x1 = A[j + 2], z1 = A[j + 3];
-      const cx = ox < x0 ? x0 : ox > x1 ? x1 : ox, cz = oz < z0 ? z0 : oz > z1 ? z1 : oz;
-      const dx = ox - cx, dz = oz - cz, d2 = dx * dx + dz * dz;
-      if (d2 >= r2) continue;
-      if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (r - d) / d; ox += dx * k; oz += dz * k; }
-      else {
-        const l = ox - x0, rr = x1 - ox, t = oz - z0, b = z1 - oz, m = Math.min(l, rr, t, b);
-        if (m === l) ox = x0 - r; else if (m === rr) ox = x1 + r; else if (m === t) oz = z0 - r; else oz = z1 + r;
-      }
-    }
-    o.x = ox; o.z = oz;
+    pushOutFlat(this._flat(), o, r, hero, WALK);
   }
   // 两点之间有没有被「挡视线」的墙挡住
   sightClear(x0, z0, x1, z1) {
-    const dx = x1 - x0, dz = z1 - z0;
-    for (const s of this.sight) {
-      let t0 = 0, t1 = 1;
-      if (Math.abs(dx) < 1e-9) { if (x0 < s.x0 || x0 > s.x1) continue; }
-      else { let a = (s.x0 - x0) / dx, b = (s.x1 - x0) / dx; if (a > b) { const q = a; a = b; b = q; } if (a > t0) t0 = a; if (b < t1) t1 = b; if (t0 > t1) continue; }
-      if (Math.abs(dz) < 1e-9) { if (z0 < s.z0 || z0 > s.z1) continue; }
-      else { let a = (s.z0 - z0) / dz, b = (s.z1 - z0) / dz; if (a > b) { const q = a; a = b; b = q; } if (a > t0) t0 = a; if (b < t1) t1 = b; if (t0 > t1) continue; }
-      return false;
-    }
-    return true;
+    return sightClearIn(this.sight, x0, z0, x1, z1);
   }
   // 从 (x,z) 沿 (dx,dz) 走多远会撞上挡视线的墙（用来裁剪视野扇形）
   rayDist(x, z, dx, dz, maxD) {
-    let best = maxD;
-    for (const s of this.sight) {
-      let t0 = 0, t1 = best;
-      if (Math.abs(dx) < 1e-9) { if (x < s.x0 || x > s.x1) continue; }
-      else { let a = (s.x0 - x) / dx, b = (s.x1 - x) / dx; if (a > b) { const q = a; a = b; b = q; } if (a > t0) t0 = a; if (b < t1) t1 = b; if (t0 > t1) continue; }
-      if (Math.abs(dz) < 1e-9) { if (z < s.z0 || z > s.z1) continue; }
-      else { let a = (s.z0 - z) / dz, b = (s.z1 - z) / dz; if (a > b) { const q = a; a = b; b = q; } if (a > t0) t0 = a; if (b < t1) t1 = b; if (t0 > t1) continue; }
-      if (t0 < best) best = t0;
-    }
-    return best;
+    return rayDistIn(this.sight, x, z, dx, dz, maxD);
   }
 
   // ---------------- 每帧 ----------------

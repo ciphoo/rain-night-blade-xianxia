@@ -1,11 +1,13 @@
 import * as THREE from 'three';
+import { RIGHT, FWD } from './sim/iso.js';
+
+export { RIGHT, FWD };
 
 // ============================================================
-// 等轴相机（斜 45°、俯角 48°）+ 屏幕方向 → 世界方向 + 输入状态
+// 等轴相机（斜 45°、俯角 48°）+ 输入状态
 // 屏幕上方 = 东北，屏幕右方 = 东南；X 东、Z 南、Y 上
+// 方向基向量 RIGHT / FWD 现在住在 sim/iso.js —— 纯数学，服务端与客户端共用同一份
 // ============================================================
-const R = Math.SQRT1_2;
-export const RIGHT = { x: R, z: R }, FWD = { x: R, z: -R };
 export const PITCH = 48 * Math.PI / 180;
 
 export class IsoCam {

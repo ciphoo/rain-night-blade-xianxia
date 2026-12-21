@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { TREES, OUTER_BAMBOO, ARENA_RECT, WALK, N_BAMBOO, BEACONS } from './layout.js';
-import { ITEMS, rollLoot } from './items.js';
-import { ZONE_K, zoneOf } from './layout.js';
+import { TREES, OUTER_BAMBOO, ARENA_RECT, WALK, N_BAMBOO, BEACONS } from './sim/layout.js';
+import { ITEMS, rollLoot } from './sim/items.js';
+import { ZONE_K, zoneOf } from './sim/layout.js';
 
 // ============================================================
 // 第六批：场景物件互动

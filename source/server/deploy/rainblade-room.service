@@ -1,0 +1,19 @@
+[Unit]
+Description=Rain Night Blade - co-op room server
+Documentation=file:///opt/rain-night-blade/source/server/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/rain-night-blade/source
+ExecStart=/usr/bin/node server/room-server.mjs --port 8787 --host 0.0.0.0
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

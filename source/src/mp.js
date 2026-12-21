@@ -1,0 +1,321 @@
+// ============================================================
+// 联机副本（客户端）
+//
+// 服务端说了算，客户端只做三件事：把输入意图发出去、把快照画出来、把事件演出来。
+// 渲染层完全复用单机的：地图网格 / 角色模型 / 特效 / 音效 / 等轴相机。
+// ============================================================
+import * as THREE from 'three';
+import { Actor } from './actors.js';
+import { Net } from './net.js';
+import { genLayout } from './sim/layout.js';
+import { RIGHT, FWD } from './sim/iso.js';
+import { EK } from './sim/combat.js';
+import { ALARM_NAME } from './sim/room.js';
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+export class MP {
+  constructor(gfx, world, fx, ui, audio, lib, cam, opt = {}) {
+    this.gfx = gfx; this.world = world; this.fx = fx; this.ui = ui; this.audio = audio; this.lib = lib; this.cam = cam;
+    this.opt = opt;
+    this.room = opt.room || 'rain';
+    this.name = opt.name || ('客' + Math.floor(Math.random() * 900 + 100));
+    const base = opt.url || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787/ws');
+    this.url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'room=' + encodeURIComponent(this.room) + '&name=' + encodeURIComponent(this.name);
+
+    this.actors = new Map();     // id -> { a, kind, x, z, yaw, tx, tz, tyaw, st, hp, mx, dead, t }
+    this.local = null;           // 本地英雄的影子
+    this.me = '';
+    this.snap = null;
+    this.dt = 0;
+    this.focus = new THREE.Vector3(0, 0, 31.5);
+    this.atkPress = 0;
+    this.prevAtk = false;
+    this.sendAcc = 0;
+    this.pingAcc = 0;
+    this.started = false;
+    this.openId = 'east';
+    this.seed = 0;
+    this.status = '连接中…';
+    this.statusKind = '';
+    this.result = null;
+    this._v = new THREE.Vector3();
+    this._hitFlash = new Map();
+
+    this.net = new Net(this.url);
+    this.net.onStatus = (t, k) => { this.status = t; this.statusKind = k || ''; this._hud(); };
+    this.net.onWelcome = (m) => { this.me = m.id; this.seed = m.seed; this._hud(); };
+    this.net.onSnap = (s) => this._onSnap(s);
+    this.net.onEvent = (m) => this._onEvent(m);
+    this.net.connect();
+
+    // 单机的标题 / 营帐界面在联机模式下让位
+    for (const id of ['title', 'camp', 'result']) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hide');
+    }
+    this._buildHud();
+    this._bindKeys();
+  }
+
+  // ---------------- 界面 ----------------
+  _buildHud() {
+    const st = document.createElement('style');
+    st.textContent = `#mpHud{position:fixed;left:10px;top:10px;z-index:9000;font:13px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#e8e2d6;background:rgba(18,20,22,.72);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:10px 12px;min-width:190px;backdrop-filter:blur(4px)}
+#mpHud b{color:#9fd8c0;font-weight:600}
+#mpHud .row{display:flex;justify-content:space-between;gap:14px}
+#mpHud .dim{color:#9a948a}
+#mpHud .err{color:#ff9d8a}
+#mpHud .ok{color:#8fe0b0}
+#mpHud .p{margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)}
+#mpHud button{margin-top:8px;width:100%;padding:6px 8px;background:#2f6f5e;color:#fff;border:0;border-radius:6px;font-size:13px;cursor:pointer}
+#mpHud button:disabled{background:#4a4f4c;cursor:default}
+#mpToast{position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:9001;font:15px/1.4 system-ui,"PingFang SC",sans-serif;color:#f0e6d2;background:rgba(18,20,22,.8);padding:8px 16px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .25s}
+#mpToast.show{opacity:1}`;
+    document.head.appendChild(st);
+    const el = document.createElement('div');
+    el.id = 'mpHud';
+    el.innerHTML = `<div class="row"><span>联机副本</span><span id="mpSt" class="dim">连接中…</span></div>
+<div class="row"><span class="dim">房号</span><b id="mpRoom">${this.room}</b></div>
+<div class="row"><span class="dim">延迟</span><span id="mpPing">—</span></div>
+<div id="mpPlayers" class="p"></div>
+<div id="mpSelf" class="p"></div>
+<div id="mpWorld" class="p"></div>
+<button id="mpStart">开始副本</button>`;
+    document.body.appendChild(el);
+    this.hud = el;
+    this.toast = document.createElement('div');
+    this.toast.id = 'mpToast';
+    document.body.appendChild(this.toast);
+    el.querySelector('#mpStart').onclick = () => { this.net.send({ t: 'start' }); this._say('已请求开局'); };
+  }
+
+  _say(t) {
+    this.toast.textContent = t;
+    this.toast.classList.add('show');
+    clearTimeout(this._sayT);
+    this._sayT = setTimeout(() => this.toast.classList.remove('show'), 1600);
+  }
+
+  _hud() {
+    if (!this.hud) return;
+    const st = this.hud.querySelector('#mpSt');
+    st.textContent = this.status;
+    st.className = this.statusKind === 'err' ? 'err' : this.statusKind === 'ok' ? 'ok' : 'dim';
+    this.hud.querySelector('#mpRoom').textContent = this.room;
+    this.hud.querySelector('#mpPing').textContent = this.net.latency ? this.net.latency + ' ms' : '—';
+  }
+
+  _bindKeys() {
+    window.addEventListener('keydown', (e) => {
+      if (e.target && /input|textarea/i.test(e.target.tagName)) return;
+      if (e.code === 'Enter') { this.net.send({ t: 'start' }); this._say('已请求开局'); }
+    });
+  }
+
+  // ---------------- 快照 ----------------
+  _onSnap(s) {
+    this.snap = s;
+    if (!this.started && s.st === 'raid') {
+      this.started = true;
+      // 已经开打了就把「开始副本」收起来
+      const btn = this.hud && this.hud.querySelector('#mpStart');
+      if (btn) btn.style.display = 'none';
+      // 地图布局跟服务器对齐（种子一致 → 布局逐格一致）
+      if (s.sd !== undefined && (s.sd !== this.seed || s.op !== this.openId)) this.applyLayout(s.sd, s.op);
+    }
+    // 敌人
+    for (const e of s.e) {
+      let a = this.actors.get(e.id);
+      if (!a) {
+        if (e.dd) continue;   // 已经死了又没见过的就别建了
+        const ac = new Actor(this.lib, e.k);
+        this.gfx.scene.add(ac.P);
+        a = { a: ac, kind: e.k, x: e.x, z: e.z, yaw: e.yaw, tx: e.x, tz: e.z, tyaw: e.yaw, st: e.st, hp: e.hp, mx: e.mx, dead: false, fade: 1, baseScale: ac.P.scale.clone() };
+        this.actors.set(e.id, a);
+        ac.play(EK[e.k] ? EK[e.k].idle : 'Sword_Idle', { fade: 0, restart: true });
+      }
+      a.tx = e.x; a.tz = e.z; a.tyaw = e.yaw;
+      a.hp = e.hp; a.mx = e.mx; a.al = e.al;
+      if (e.dd && !a.dead) { a.dead = true; a.deadT = 0; a.a.play('Death01', { loop: false, fade: 0.05 }); }
+      else if (!a.dead) a.st = e.st;
+    }
+    // 英雄
+    this.heroes = s.h;
+    for (const h of s.h) {
+      let a = this.actors.get(h.id);
+      if (!a) {
+        const ac = new Actor(this.lib, 'hero');
+        this.gfx.scene.add(ac.P);
+        a = { a: ac, kind: 'hero', x: h.x, z: h.z, yaw: h.yaw, tx: h.x, tz: h.z, tyaw: h.yaw, st: h.st, hp: h.hp, mx: h.maxHp, dead: false, hero: true };
+        this.actors.set(h.id, a);
+      }
+      a.tx = h.x; a.tz = h.z; a.tyaw = h.yaw;
+      a.hp = h.hp; a.mx = h.maxHp; a.st = h.st; a.down = h.down; a.out = h.out; a.name = h.name;
+      a.qi = h.qi; a.value = h.value; a.kills = h.kills; a.bag = h.bag;
+      if (h.id === this.me) this.local = a;
+    }
+    // 容器：开过的换成打开的网格
+    if (s.c && this.world.containers) {
+      for (let i = 0; i < this.world.containers.length && i < s.c.length; i++) {
+        const c = this.world.containers[i];
+        if (s.c[i] === '1' && !c.done) { c.done = true; this.world.openContainer(c); }
+      }
+    }
+    // 事件
+    for (const ev of (s.ev || [])) this._play(ev);
+    this.result = s.r || null;
+    this._hudWorld(s);
+  }
+
+  _hudWorld(s) {
+    const me = this.local;
+    const w = this.hud.querySelector('#mpWorld');
+    if (!w) return;
+    const al = ALARM_NAME[s.al] || '风平浪静';
+    const ex = s.ex ? ('撤离点已开：' + s.ex) : ('撤离点 ' + Math.max(0, Math.ceil(60 - s.exT)) + ' 秒后开');
+    w.innerHTML = `<div class="row"><span class="dim">警戒</span><span>${al}</span></div>
+<div class="row"><span class="dim">撤离</span><span>${ex}</span></div>`;
+    const p = this.hud.querySelector('#mpPlayers');
+    if (p && this.heroes) {
+      p.innerHTML = this.heroes.map((h) => `<div class="row"><span>${h.name}${h.id === this.me ? '（你）' : ''}</span><span>${Math.max(0, h.hp)}/${h.maxHp}${h.down ? ' 倒地' : ''}${h.out ? ' 已撤' : ''}</span></div>`).join('');
+    }
+    const sf = this.hud.querySelector('#mpSelf');
+    if (sf && me) {
+      sf.innerHTML = `<div class="row"><span class="dim">气血</span><span>${Math.max(0, Math.round(me.hp))}/${me.mx}</span></div>
+<div class="row"><span class="dim">内劲</span><span>${Math.round(me.qi || 0)}</span></div>
+<div class="row"><span class="dim">货值</span><span>${me.value || 0}</span></div>
+<div class="row"><span class="dim">击杀</span><span>${me.kills || 0}</span></div>`;
+    }
+  }
+
+  // ---------------- 事件演出 ----------------
+  _play(ev) {
+    const A = this.audio;
+    switch (ev.k) {
+      case 'hit': {
+        const a = this.actors.get(ev.id);
+        const x = ev.x !== undefined ? ev.x : (a ? a.x : 0), z = ev.z !== undefined ? ev.z : (a ? a.z : 0);
+        this.fx.burst(x, 1.0, z, ev.crit ? 6 : 3, ev.crit ? [1, 0.85, 0.4] : [0.8, 0.2, 0.2], 1.6, 0.3, 0.12, 8);
+        A.sfx('hit', ev.crit ? 3 : 1);
+        if (a) a.a.setFlash(0.25);
+        break;
+      }
+      case 'kill': {
+        A.sfx('hit', 3);
+        this.fx.burst(ev.x, 1.0, ev.z, 8, [0.75, 0.15, 0.15], 2.0, 0.5, 0.2, 12);
+        break;
+      }
+      case 'backstab': A.sfx('perfect'); break;
+      case 'perfect': A.sfx('ready'); break;
+      case 'dash': A.sfx('dash'); break;
+      case 'ult': A.sfx('ult'); this.gfx.whiteFlash = 0.25; break;
+      case 'loot': A.sfx('pickup'); this.ui.float('搜到货', 0, 2.4, 0, 'loot r1'); break;
+      case 'alarm': this.ui.banner('警戒 ' + (ev.name || '')); A.sfx('drum'); break;
+      case 'exOpen': this.ui.banner('撤离点已开'); A.sfx('drum'); break;
+      case 'wave': this.ui.banner('追兵来了'); A.sfx('drum'); break;
+      case 'down': A.sfx('hurt'); this.ui.banner('队友倒地了'); break;
+      case 'die': A.sfx('dead'); this.ui.banner('你倒下了'); break;
+      case 'revive': A.sfx('pickup'); this.ui.banner('队友被扶起来了'); break;
+      case 'out': A.sfx('clear'); this.ui.banner('撤离成功'); break;
+      case 'over': A.sfx(ev.ok ? 'clear' : 'dead'); this.ui.banner(ev.ok ? '全员撤离' : '任务失败'); break;
+      default: break;
+    }
+  }
+
+  // ---------------- 每帧 ----------------
+  update(dt, rdt) {
+    this.dt = dt;
+    const I = this.ui.input;
+    I.frame(rdt);
+    // 输入：方向换算成世界方向（和单机版 moveWorld 同一套）
+    const il = Math.hypot(I.ix, I.iy);
+    let wx = 0, wz = 0;
+    if (il > 0.001) { const x = I.ix, y = I.iy; wx = RIGHT.x * x + FWD.x * y; wz = RIGHT.z * x + FWD.z * y; }
+    // 瞄准：鼠标指着哪儿就朝哪儿砍
+    let ax = 0, az = 0;
+    if (I.mouse.down && this.local) {
+      const cam = this.gfx.camera, v = this._v;
+      v.set(I.mouse.x / this.gfx.w * 2 - 1, -(I.mouse.y / this.gfx.h) * 2 + 1, 0.5).unproject(cam);
+      const dx = v.x - cam.position.x, dy = v.y - cam.position.y, dz = v.z - cam.position.z;
+      if (dy < -1e-4) {
+        const t = -cam.position.y / dy;
+        const px = cam.position.x + dx * t, pz = cam.position.z + dz * t;
+        const l = Math.hypot(px - this.local.x, pz - this.local.z) || 1;
+        ax = (px - this.local.x) / l; az = (pz - this.local.z) / l;
+      }
+    }
+    // 「斩」按下用计数器传（服务端按次数收）
+    const held = !!I.atk;
+    if (held && !this.prevAtk) this.atkPress++;
+    this.prevAtk = held;
+    // 一次性动作
+    const dash = I.dash ? 1 : 0, ult = I.ult ? 1 : 0, search = I.search ? 1 : 0, heal = I.heal ? 1 : 0, use = I.use ? 1 : 0;
+    I.dash = I.ult = I.search = I.heal = I.use = false;
+    // 20Hz 发一次意图就够了
+    this.sendAcc += rdt;
+    if (this.sendAcc >= 0.05) {
+      this.sendAcc = 0;
+      this.net.send({
+        t: 'in', mx: wx, mz: wz, ax: ax, az: az,
+        atk: held, atkPress: this.atkPress,
+        dash: dash, ult: ult, search: search, heal: heal, use: use,
+        seq: this._seq = (this._seq || 0) + 1
+      });
+      this.atkPress = 0;
+    }
+    this.pingAcc += rdt;
+    if (this.pingAcc > 3) { this.pingAcc = 0; this.net.ping(); this._hud(); }
+
+    // 插值：把 Actor 挪向服务端给的最新位置
+    const k = 1 - Math.exp(-14 * rdt);
+    for (const a of this.actors.values()) {
+      if (a.dead) {
+        a.deadT = (a.deadT || 0) + rdt;
+        a.a.x = a.x; a.a.z = a.z;
+        if (a.deadT > 2.2) {
+          a.fade -= rdt * 1.6;
+          if (a.fade <= 0) { this.gfx.scene.remove(a.a.P); this.actors.delete(a.id); continue; }
+          a.a.P.scale.copy(a.baseScale).multiplyScalar(a.fade);
+        }
+        a.a.update(dt, rdt);
+        continue;
+      }
+      a.x += (a.tx - a.x) * k;
+      a.z += (a.tz - a.z) * k;
+      let dy = a.tyaw - a.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      a.yaw += dy * k;
+      a.a.x = a.x; a.a.z = a.z; a.a.yaw = a.yaw;
+      // 动画：按状态切片段
+      if (a.hero) {
+        const st = a.st;
+        if (st === 'atk') a.a.play('Sword_Regular_C', { fade: 0.05, restart: true });
+        else if (st === 'dash') a.a.play('Jog_Fwd_Loop', { speed: 1.6, fade: 0.1 });
+        else if (st === 'idle') a.a.play('Sword_Idle', { fade: 0.16 });
+        else a.a.play('Jog_Fwd_Loop', { fade: 0.1 });
+      } else {
+        const E = EK[a.kind] || {};
+        if (a.st === 'atk' && E.atk) a.a.play(E.atk.clip, { start: E.atk.start, speed: E.atk.speed, loop: false, fade: 0.05, restart: true });
+        else if (a.st === 'chase' || a.st === 'flank') a.a.play(E.run || 'Walk_Loop', { speed: 1.1, fade: 0.12 });
+        else a.a.play(E.idle || 'Sword_Idle', { fade: 0.16 });
+      }
+      a.a.update(dt, rdt);
+    }
+    // 镜头跟本地英雄
+    if (this.local) {
+      this.cam.follow(this.local.x, this.local.z, rdt, false);
+      this.focus.set(this.cam.fx, 0, this.cam.fz);
+    }
+    this.cam.apply(rdt);
+  }
+
+  // 地图布局跟服务器对齐（服务器开局后把种子发过来）
+  applyLayout(seed, open) {
+    this.seed = seed; this.openId = open;
+    const L = genLayout(seed, open);
+    this.world.applyLayout(L);
+    this.world.nav.rebuild(this.world.solids);
+  }
+}

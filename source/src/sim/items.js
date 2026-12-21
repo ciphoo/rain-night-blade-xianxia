@@ -1,5 +1,9 @@
+import { stGet, stSet, stRemove } from './storage.js';
+
 // ============================================================
-// 物品、战利品表、格子背包、营地（仓库 / 行商 / 营帐）与本地存档
+// 物品、战利品表、格子背包、营地（仓库 / 行商 / 营帐）与存档
+// 存档读写统一走 storage.js：浏览器默认 localStorage，
+// 服务端可以 setStorage() 注入自己的后端，局外进度就能跟着账号走。
 // ============================================================
 export const RAR = [{ n: '凡', c: '#b8b2a4' }, { n: '良', c: '#5fbf6a' }, { n: '珍', c: '#4f9dff' }, { n: '绝', c: '#e8b23a' }];
 // c: val 财货 / use 丹药 / weapon 兵器 / armor 护具 / charm 秘籍 / key 钥匙；w,h 只对要占格子的（行囊里的）物品有意义
@@ -231,22 +235,22 @@ function repairMeta(raw) {
 export function loadMeta() {
   const S = saveState; S.bad = S.backed = false; S.dropped = 0; S.tokenSilver = 0; S.dismissed = false;
   let raw = null;
-  try { raw = localStorage.getItem(KEY); } catch (e) { return defaultMeta(); }   // 隐私模式下读不了，当新档
+  try { raw = stGet(KEY); } catch (e) { return defaultMeta(); }   // 读不了就当新档
   if (raw === null) return defaultMeta();
   let r = null;
   try { r = repairMeta(JSON.parse(raw)); } catch (e) { r = null; }
   if (r) {
     S.dropped = r.dropped; S.tokenSilver = r.tokenSilver;
     // 就地修好的档也留一份原始串：万一修错了，rainblade25d.v1.bad 里还有没动过的版本
-    if (S.dropped || S.tokenSilver) { try { localStorage.setItem(BAD_KEY, raw); S.backed = true; } catch (e) { /* 备份存不了就算了 */ } }
+    if (S.dropped || S.tokenSilver) { if (stSet(BAD_KEY, raw)) S.backed = true; }   // 备份存不了就算了
     return r.m;
   }
-  try { localStorage.setItem(BAD_KEY, raw); S.backed = true; } catch (e) { /* 备份存不了就算了 */ }
+  if (stSet(BAD_KEY, raw)) S.backed = true;   // 备份存不了就算了
   S.bad = true;
   return defaultMeta();
 }
-export function saveMeta(m) { try { localStorage.setItem(KEY, JSON.stringify(m)); } catch (e) { /* 隐私模式下存不了就算了 */ } }
-export function resetMeta() { try { localStorage.removeItem(KEY); } catch (e) { /* 同上 */ } return loadMeta(); }
+export function saveMeta(m) { stSet(KEY, JSON.stringify(m)); }   // 存不了就算了
+export function resetMeta() { stRemove(KEY); return loadMeta(); }
 export function rowsOf(m) { return m.bagRows + (m.tal && m.tal[0] === 'hand' ? 1 : 0); }
 export function bagOf(m) { const b = new Bag(6, rowsOf(m)); for (const id of m.bag) b.add(id); return b; }
 export function flushBag(m, b) { m.bag = b.items.map((i) => i.id); }

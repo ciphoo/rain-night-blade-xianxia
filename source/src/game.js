@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { Actor, HERO_ATK, HERO_HEAVY, EK } from './actors.js';
+import { Actor } from './actors.js';
+import { HERO_ATK, HERO_HEAVY, EK, DIFF, EN } from './sim/combat.js';
 import { Trail, Stains } from './fx.js';
-import { RIGHT, FWD } from './iso.js';
-import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter, kitOf, upgradeBld, setKit } from './items.js';
+import { RIGHT, FWD } from './sim/iso.js';
+import { ITEMS, Bag, loadMeta, saveMeta, resetMeta, bagOf, flushBag, statsOf, rollLoot, sell, sellPrice, buy, upgrade, equip, unequip, move, usePack, rowsOf, learnTalent, respecTalents, buyLimited, barter, kitOf, upgradeBld, setKit } from './sim/items.js';
 import { CONT, START, FORT_Z } from './map.js';
-import { genLayout, ZONE_K, zoneOf, WALK } from './layout.js';
+import { genLayout, ZONE_K, zoneOf, WALK } from './sim/layout.js';
 import { Props } from './objects.js';
 
 // ============================================================
@@ -21,18 +22,7 @@ const COL = { slash: [0.75, 0.9, 1.0], blood: [0.5, 0.02, 0.02], spark: [1.0, 0.
 // tokens：同时允许上前进攻的近战人数；volley：远程齐射的错开间隔（秒）；fetch：打多久后派人搬救兵（0 = 不派）
 // lead：弓手预判走位的提前量（负数 = 瞄身后）；potLead：火罐落点的提前量；reinfAt：时限剩多少秒时增援赶到；wave2：第二波增援的延迟（0 = 没有）
 // 第六批物件互动：flint 开局带几枚火折子；noise 响声传多远（打翻 / 砍倒 / 推箱）；lure 火光把多远内的敌人引过来；trapDmg 竹签伤害
-export const DIFF = [
-  { id: 'tan', n: '探', d: '敌人较弱、眼神不济，弓手总瞄你身后。适合初次踩点。', time: 540, hp: 0.8, dmg: 0.7, sight: 0.85, extra: 0, loot: 0.9, tokens: 1, volley: 0.9, fetch: 0, lead: -0.3, potLead: 0.3, reinfAt: 45, reinfN: 3, wave2: 0, corpse: false, flint: 3, noise: 0.8, lure: 1.25, trapDmg: 34 },
-  { id: 'chuang', n: '闯', d: '黑风寨的寻常戒备：两人上前、其余绕后，打久了会搬救兵。', time: 450, hp: 1.0, dmg: 1.0, sight: 1.0, extra: 0, loot: 1.0, tokens: 2, volley: 0.55, fetch: 6, lead: 0, potLead: 0.5, reinfAt: 60, reinfN: 4, wave2: 0, corpse: false, flint: 2, noise: 1.0, lure: 1.0, trapDmg: 28 },
-  { id: 'jie', n: '劫', d: '寨中加派了人手：见了尸首就拉警报，弓手预判走位，增援堵撤离点还有第二波。货更值钱，天亮得早。', time: 390, hp: 1.25, dmg: 1.3, sight: 1.1, extra: 5, loot: 1.35, tokens: 3, volley: 0.35, fetch: 3.5, lead: 0.6, potLead: 0.9, reinfAt: 60, reinfN: 5, wave2: 30, corpse: true, flint: 1, noise: 1.3, lure: 0.75, trapDmg: 22 }
-];
-const EN = {
-  bandit: { sight: 10, speed: 4.5, walk: 1.5, dmg: 14, hp: 46, name: '刀客' },
-  shield: { sight: 9, speed: 3.7, walk: 1.3, dmg: 18, hp: 78, name: '盾卫' },
-  archer: { sight: 12.5, speed: 3.4, walk: 1.4, dmg: 13, hp: 28, name: '弓手' },
-  gunner: { sight: 11, speed: 3.4, walk: 1.4, dmg: 22, hp: 42, name: '火罐手' },
-  boss: { sight: 13, speed: 3.3, walk: 1.4, dmg: 24, hp: 1500, name: '黑风寨主' }
-};
+export { DIFF };
 // ---- 战斗增强的数值 ----
 const QI_MAX = 100;                                              // 内劲槽：攒满可放一次绝技
 const QI_GAIN = { light: 5, heavy: 9, charge: 12, back: 20, perfect: 25, deflect: 12 };

@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { Input } from './iso.js';
-import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, TALENT_COST, marketOf, shopOf, barterOf, SETS, BLDS, KITS, goalsOf, nextBld, kitOf, recommendKit, recommendBld } from './items.js';
+import { ITEMS, RAR, bagOf, sellPrice, buyPrice, BUY, UPG, saveState, TALENTS, TALENT_COST, marketOf, shopOf, barterOf, SETS, BLDS, KITS, goalsOf, nextBld, kitOf, recommendKit, recommendBld } from './sim/items.js';
 import { QUALITY } from './gfx.js';
 import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
 import { VP, getMode } from './vp.js';
-import { HALF, SITE_INFO } from './layout.js';
+import { HALF, SITE_INFO } from './sim/layout.js';
 
 // ============================================================
 // 界面：标题 / 营地（出战·仓库·行商·营帐）/ 局内 HUD / 行囊 / 结算

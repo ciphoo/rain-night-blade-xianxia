@@ -6,10 +6,11 @@ import { Audio } from './audio.js';
 import { Game } from './game.js';
 import { CharLib } from './actors.js';
 import { IsoCam } from './iso.js';
-import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta, recommendKit, recommendBld } from './items.js';
-import { genLayout, validate, ZONE_K, zoneOf } from './layout.js';
+import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta, recommendKit, recommendBld } from './sim/items.js';
+import { genLayout, validate, ZONE_K, zoneOf } from './sim/layout.js';
 import { VP, CANVAS, watch, getMode, setMode, loadMode, applyCamera } from './vp.js';
 import { installZoomGuard } from './zoom.js';
+import { MP } from './mp.js';
 
 const canvas = document.getElementById('c');
 const gfx = new Gfx(canvas);
@@ -42,6 +43,15 @@ const lib = new CharLib(dataUrlToBuffer(ASSETS.chars));
 const game = new Game(gfx, world, fx, ui, audio, lib, cam);
 ui.game = game;
 
+/* 联机副本：地址栏加 ?mp（可带 &room=房号）就走联机模式，单机那套逻辑不启动 */
+const Q = new URLSearchParams(location.search);
+const MPMODE = Q.has('mp');
+const mp = MPMODE ? new MP(gfx, world, fx, ui, audio, lib, cam, {
+  room: Q.get('room') || 'rain',
+  name: Q.get('name') || '',
+  url: Q.get('ws') || ''
+}) : null;
+
 let paused = false;
 const wake = () => audio.resume();
 ui.on = {
@@ -67,12 +77,14 @@ function logic(rdt) {
   // 第七批：雾密度跟着镜头距离走（镜头拉远 / 营地拉近，地面观感都不变）
   if (gfx.scene.fog) gfx.scene.fog.density = 0.011 * cam.fogK / cam.zoom;
   gfx.glows.begin(); gfx.mist.begin(); fx.ink.begin();
-  game.update(rdt);
+  let dt, focus, hero;
+  if (mp) { mp.update(rdt, rdt); dt = mp.dt; focus = mp.focus; hero = mp.local || { x: focus.x, z: focus.z }; }
+  else { game.update(rdt); dt = game.dt; focus = game.focus; hero = game.hero; }
   ui.frame(rdt);
-  gfx.update(game.dt, game.focus, rdt);
-  world.update(game.dt, gfx.time, game.focus, game.hero, game.containers);
-  fx.update(game.dt);
-  game.stains.update(game.dt);
+  gfx.update(dt, focus, rdt);
+  world.update(dt, gfx.time, focus, hero, mp ? world.containers : game.containers);
+  fx.update(dt);
+  game.stains.update(dt);
   gfx.glows.end(); gfx.mist.end(); fx.ink.end();
 }
 function tick(rdt) { logic(rdt); gfx.render(rdt); frames++; }
@@ -88,7 +100,7 @@ requestAnimationFrame(frame);
 
 /* 调试 / 自动化测试钩子 */
 window.__G = {
-  gfx, world, fx, ui, audio, game, lib, cam, ITEMS,
+  gfx, world, fx, ui, audio, game, lib, cam, ITEMS, mp,
   // 第三批实测用：经济 / 布局模块的纯函数（状态只读，测试自己造数据）
   M: { LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, genLayout, validate, ZONE_K, zoneOf,
     BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta, recommendKit, recommendBld },
