@@ -72,6 +72,15 @@ export class MP {
       this.status = '找服务端地址…'; this._hud();
       base = await this._discover();
     }
+    // 登录过的人用账号名进房（等一下账号自动续上，最多 1.2 秒）
+    if (!this.name) {
+      const t0 = Date.now();
+      while (Date.now() - t0 < 1200) {
+        const a = typeof window !== 'undefined' && window.__G && window.__G.account;
+        if (a && a.name) { this.name = a.name; break; }
+        await new Promise((r) => setTimeout(r, 60));
+      }
+    }
     if (!base) base = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787/ws';
     this.base = base;
     this.url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'room=' + encodeURIComponent(this.room) + '&name=' + encodeURIComponent(this.name);

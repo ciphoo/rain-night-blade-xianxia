@@ -345,7 +345,9 @@ export class Room {
     } else {
       h.yaw = dir; h.lunge = 0.8;
     }
-    h.lungeLeft = h.lunge; h.lungeX = Math.sin(h.yaw); h.lungeZ = Math.cos(h.yaw);
+    // 前冲方向：推着摇杆走时沿移动方向，出刀不把人拽离要去的地方；站定时沿刀的方向（突进手感）
+    const lungeYaw = has ? Math.atan2(wx, wz) : h.yaw;
+    h.lungeLeft = h.lunge; h.lungeX = Math.sin(lungeYaw); h.lungeZ = Math.cos(lungeYaw);
     h.lungeT = Math.min(0.14, (A.hit - A.start) / (A.speed * h.atkK) * 0.85);
     this._ev({ k: 'atk', id: h.id, step, heavy: !!A.heavy });
   }
@@ -379,7 +381,9 @@ export class Room {
       h.yaw = Math.atan2(t.x - h.x, t.z - h.z);
       h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 4.2);
     } else { h.yaw = dir; h.lunge = 1.0; }
-    h.lungeLeft = h.lunge; h.lungeX = Math.sin(h.yaw); h.lungeZ = Math.cos(h.yaw);
+    // 前冲方向：推着摇杆走时沿移动方向，出刀不把人拽离要去的地方；站定时沿刀的方向（突进手感）
+    const lungeYaw = has ? Math.atan2(wx, wz) : h.yaw;
+    h.lungeLeft = h.lunge; h.lungeX = Math.sin(lungeYaw); h.lungeZ = Math.cos(lungeYaw);
     h.lungeT = Math.min(0.16, (A.hit - A.start) / (A.speed * h.atkK) * 0.85);
     this._ev({ k: 'atk', id: h.id, step: 3, heavy: true });
   }

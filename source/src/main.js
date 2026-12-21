@@ -6,11 +6,12 @@ import { Audio } from './audio.js';
 import { Game } from './game.js';
 import { CharLib } from './actors.js';
 import { IsoCam } from './iso.js';
-import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta, recommendKit, recommendBld } from './sim/items.js';
+import { ITEMS, LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta, recommendKit, recommendBld, loadMeta, saveMeta, resetMeta } from './sim/items.js';
 import { genLayout, validate, ZONE_K, zoneOf } from './sim/layout.js';
 import { VP, CANVAS, watch, getMode, setMode, loadMode, applyCamera } from './vp.js';
 import { installZoomGuard } from './zoom.js';
 import { MP } from './mp.js';
+import { Account } from './account.js';
 
 const canvas = document.getElementById('c');
 const gfx = new Gfx(canvas);
@@ -42,6 +43,13 @@ function dataUrlToBuffer(url) {
 const lib = new CharLib(dataUrlToBuffer(ASSETS.chars));
 const game = new Game(gfx, world, fx, ui, audio, lib, cam);
 ui.game = game;
+
+/* 账号：登录之后局外进度（寨志 / 仓库 / 行囊 / 银两 / 升级）跟着账号走，不再锁在这台设备上。
+   之前登录过的（token 还在）会自动续上，并把云端那份档换进游戏。 */
+const account = new Account();
+ui.account = account;
+account.onchange = () => { if (ui.acctPaint) ui.acctPaint(); };
+account.init().then((u) => { if (u) game.reloadMeta(); }).catch(() => { /* 连不上就当没登录 */ });
 
 /* 联机副本：地址栏加 ?mp（可带 &room=房号）就走联机模式，单机那套逻辑不启动 */
 const Q = new URLSearchParams(location.search);
@@ -100,10 +108,11 @@ requestAnimationFrame(frame);
 
 /* 调试 / 自动化测试钩子 */
 window.__G = {
-  gfx, world, fx, ui, audio, game, lib, cam, ITEMS, mp,
+  gfx, world, fx, ui, audio, game, lib, cam, ITEMS, mp, account,
   // 第三批实测用：经济 / 布局模块的纯函数（状态只读，测试自己造数据）
   M: { LOOT, rollLoot, sellPrice, marketOf, shopOf, barterOf, barter, buyLimited, TALENTS, TALENT_COST, SETS, rowsOf, learnTalent, respecTalents, statsOf, genLayout, validate, ZONE_K, zoneOf,
-    BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta, recommendKit, recommendBld },
+    BLDS, KITS, GOALS, BLD_IDS, GOV_IDS, upgradeBld, nextBld, setKit, kitOf, kitUnlocked, goalsOf, countOf, defaultMeta, recommendKit, recommendBld,
+    loadMeta, saveMeta, resetMeta },
   q: (i) => gfx.setQuality(i, false), frames: () => frames, pause: (p) => { paused = p; },
   // 第五批：刘海适配方案（营帐页可切）+ 当前几何（画布矩形 / 被遮住的边 / 相机偏移）
   notch: {

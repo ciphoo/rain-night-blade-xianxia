@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { attachWS } from './ws.mjs';
+import { Auth } from './auth.mjs';
 import { Room, TICK, PROTO } from '../src/sim/room.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -27,8 +28,12 @@ const argOf = (k, d) => { const i = argv.indexOf(k); return i >= 0 && argv[i + 1
 
 const PORT = Number(process.env.PORT || argOf('--port', 8787));
 const HOST = process.env.HOST || argOf('--host', '0.0.0.0');
+const DATA = path.resolve(argOf('--data', path.resolve(__dirname, '..', 'data')));
 const DIST = path.resolve(__dirname, '..', 'dist');
 const IDLE_MS = 90 * 1000;          // 空房间多久回收
+const MAX_BODY = 4 * 1024 * 1024;   // 存档上限 4 MB
+
+const auth = new Auth(DATA);
 
 // ---------------- 房间表 ----------------
 const rooms = new Map();
@@ -62,12 +67,85 @@ function log(...a) {
 
 // ---------------- HTTP ----------------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' };
+// 试玩站与联机服务端不同源，账号接口要放行跨域
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'content-type, authorization',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Max-Age': '600'
+};
+
+function json(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, CORS));
+  res.end(body);
+}
+function text(res, code, str) {
+  res.writeHead(code, Object.assign({ 'Content-Type': 'text/plain; charset=utf-8' }, CORS));
+  res.end(str);
+}
+function tokenOf(req) {
+  const h = req.headers['authorization'];
+  if (h && /^bearer\s+/i.test(h)) return h.replace(/^bearer\s+/i, '').trim();
+  const u = new URL(req.url, 'http://x');
+  return u.searchParams.get('token') || '';
+}
+function readBody(req) {
+  return new Promise((resolve) => {
+    let n = 0; const chunks = [];
+    req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { req.destroy(); resolve(null); return; } chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', () => resolve(null));
+  });
+}
+
+async function api(req, res, url) {
+  const p = url.pathname;
+  if (p === '/api/register' || p === '/api/login') {
+    const raw = await readBody(req);
+    if (raw === null) return json(res, 413, { ok: false, why: '内容太大' });
+    let d = {}; try { d = JSON.parse(raw || '{}'); } catch (e) { return json(res, 400, { ok: false, why: '请求格式不对' }); }
+    const r = p === '/api/register' ? auth.register(d.name, d.password) : auth.login(d.name, d.password);
+    if (!r.ok) return json(res, 400, r);
+    log('auth', p === '/api/register' ? 'register' : 'login', r.name);
+    return json(res, 200, { ok: true, name: r.name, token: r.token });
+  }
+  if (p === '/api/logout') {
+    const ok = auth.logout(tokenOf(req));
+    return json(res, 200, { ok });
+  }
+  if (p === '/api/me') {
+    const u = auth.userOf(tokenOf(req));
+    if (!u) return json(res, 401, { ok: false, why: '没登录或登录过期了' });
+    return json(res, 200, { ok: true, name: u.name, created: u.created });
+  }
+  if (p === '/api/save') {
+    const tok = tokenOf(req);
+    if (!auth.userOf(tok)) return json(res, 401, { ok: false, why: '没登录或登录过期了' });
+    const slot = (url.searchParams.get('slot') || 'rainblade25d.v1').slice(0, 64);
+    if (req.method === 'GET') {
+      const v = auth.getSave(tok, slot);
+      return text(res, 200, v === null ? '' : v);
+    }
+    const raw = await readBody(req);
+    if (raw === null) return json(res, 413, { ok: false, why: '内容太大' });
+    const ok = auth.setSave(tok, slot, raw);
+    return json(res, ok ? 200 : 500, { ok });
+  }
+  return json(res, 404, { ok: false, why: '没这个接口' });
+}
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname.startsWith('/api/')) {
+    if (req.method === 'OPTIONS') { res.writeHead(204, CORS); res.end(); return; }
+    api(req, res, url).catch(() => { try { json(res, 500, { ok: false, why: '服务器出错' }); } catch (e) {} });
+    return;
+  }
   if (url.pathname === '/health' || url.pathname === '/') {
     const body = JSON.stringify({
-      ok: true, proto: PROTO, tickHz: Math.round(1 / TICK), rooms: [...rooms.values()].map((r) => ({ id: r.id, st: r.state, n: r.players.size, diff: r.diff.id }))
+      ok: true, proto: PROTO, tickHz: Math.round(1 / TICK), auth: auth.stats(),
+      rooms: [...rooms.values()].map((r) => ({ id: r.id, st: r.state, n: r.players.size, diff: r.diff.id }))
     });
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
     res.end(body);

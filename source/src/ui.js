@@ -135,6 +135,17 @@ export class UI {
     hold('bUse', () => { I.use = true; });   // 第六批：「用」推箱 / 点火
     $('pause').addEventListener('click', (e) => { if (this.on.pause) this.on.pause(); e.currentTarget.blur(); });   // 点完就让出焦点：否则之后按空格 / 回车会再触发一次这个按钮
     $('title').addEventListener('click', () => { if (this.on.start) this.on.start(); });
+    // 账号：登录 / 注册 / 进度持久化（点按钮别把标题页的「点击开始」也触发了）
+    const ab = $('acctBtn');
+    if (ab) ab.addEventListener('click', (e) => { e.stopPropagation(); this.acctOpen(); });
+    const abox = $('acctBox');
+    if (abox) {
+      abox.addEventListener('click', (e) => e.stopPropagation());
+      $('acctClose').addEventListener('click', () => this.acctClose());
+      $('acctLogin').addEventListener('click', () => this.acctGo('login'));
+      $('acctReg').addEventListener('click', () => this.acctGo('register'));
+      $('acctOut').addEventListener('click', () => this.acctGo('logout'));
+    }
     $('ui').addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) { this._act(el.dataset.act, el.dataset); el.blur(); } });
     window.addEventListener('keydown', (e) => {
       if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
@@ -156,6 +167,47 @@ export class UI {
     window.addEventListener('keyup', (e) => { I.keys[e.code] = false; if (e.code === 'KeyJ' || e.code === 'KeyK') I.atk = false; });
     window.addEventListener('blur', () => { I.keys = {}; I.atk = false; I.atkPressed = false; I.ult = false; I.use = false; I.mouse.down = false; st.on = false; st.dx = st.dy = 0; show($('stick'), false); });
     window.addEventListener('resize', () => this._orient());
+  }
+
+  // ---------------- 账号（登录 / 注册 / 进度持久化） ----------------
+  acctOpen() {
+    show($('acctBox'), true);
+    this.acctMsg('');
+    this.acctPaint();
+  }
+  acctClose() { show($('acctBox'), false); }
+  acctMsg(t, kind) {
+    const m = $('acctMsg');
+    if (m) { m.textContent = t || ''; m.className = 'msg' + (kind ? ' ' + kind : ''); }
+  }
+  acctPaint() {
+    const a = this.account;
+    const w = $('acctWho');
+    if (w) w.textContent = a ? a.status : '未登录 · 进度只存在这台设备上';
+    const o = $('acctOut');
+    if (o) o.disabled = !(a && a.logged);
+  }
+  async acctGo(mode) {
+    const a = this.account;
+    if (!a) { this.acctMsg('还没连上服务器', 'err'); return; }
+    if (mode === 'logout') {
+      await a.logout();
+      if (this.game && this.game.reloadMeta) this.game.reloadMeta();
+      this.acctMsg('已登出，进度回到这台设备', 'ok');
+      this.acctPaint();
+      return;
+    }
+    const name = ($('acctName') || {}).value || '';
+    const pw = ($('acctPw') || {}).value || '';
+    if (!name || !pw) { this.acctMsg('用户名和密码都要填', 'err'); return; }
+    this.acctMsg(mode === 'login' ? '登录中…' : '注册中…');
+    let r;
+    try { r = mode === 'login' ? await a.login(name, pw) : await a.register(name, pw); }
+    catch (e) { this.acctMsg('连不上服务器：' + String(e && e.message || e).slice(0, 60), 'err'); return; }
+    if (!r.ok) { this.acctMsg(r.why || '没成功', 'err'); return; }
+    if (this.game && this.game.reloadMeta) this.game.reloadMeta();
+    this.acctMsg('好了：' + (a.user ? a.user.name : name) + '，进度已经跟着账号走', 'ok');
+    this.acctPaint();
   }
 
   // ---------------- 界面切换 ----------------

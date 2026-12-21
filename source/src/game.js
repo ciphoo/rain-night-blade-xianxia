@@ -188,6 +188,14 @@ export class Game {
     this.stats = statsOf(this.meta); this.bag = bagOf(this.meta);
     this.audio.music('m_title'); this.ui.showCamp();
   }
+  // 登录之后换档：账号的存档注入之后，重新读一遍 meta（局外进度整体跟着账号走）
+  reloadMeta() {
+    this.meta = loadMeta(); this.stats = statsOf(this.meta); this.bag = bagOf(this.meta);
+    const h = this.hero;
+    if (h) { const oldMax = h.maxHp; h.maxHp = this.stats.maxHp; if (h.maxHp > oldMax) h.hp += h.maxHp - oldMax; h.hp = Math.min(h.hp, h.maxHp); }
+    if (this.ui && this.ui.renderCamp) this.ui.renderCamp();
+    return this.meta;
+  }
   // 营地里的操作（仓库 / 行商 / 营帐）
   campAct(name, a, b, c) {
     const m = this.meta; let ok = false; this.campMsg = '';
@@ -536,7 +544,9 @@ export class Game {
     const t = aim ? this._nearest(h.x, h.z, 7.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 6.2, dir);
     if (t) { h.yaw = Math.atan2(t.x - h.x, t.z - h.z); h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 3.6); }
     else { h.yaw = dir; h.lunge = 0.8; }
-    h.lungeLeft = h.lunge; h.lungeX = Math.sin(h.yaw); h.lungeZ = Math.cos(h.yaw);
+    // 前冲方向：推着摇杆走时沿移动方向，出刀不把人拽离要去的地方；站定时沿刀的方向（突进手感）
+    const lungeYaw = has ? Math.atan2(wx, wz) : h.yaw;
+    h.lungeLeft = h.lunge; h.lungeX = Math.sin(lungeYaw); h.lungeZ = Math.cos(lungeYaw);
     h.lungeT = Math.min(0.14, (A.hit - A.start) / (A.speed * sp) * 0.85);
     h.P.play(A.clip, { start: A.start, speed: A.speed * sp, loop: false, fade: 0.05, restart: true });
     h.trail.cut(); this.audio.sfx('swing', step === 2 ? 2 : 1);
@@ -565,7 +575,9 @@ export class Game {
     const t = aim ? this._nearest(h.x, h.z, 8.5, dir, 1.1, true) : pickEnemyFirst(this.enemies, h.x, h.z, 7.2, dir);
     if (t) { h.yaw = Math.atan2(t.x - h.x, t.z - h.z); h.lunge = clamp(Math.hypot(t.x - h.x, t.z - h.z) - 1.5 - t.r * 0.5, 0, 4.2); }
     else { h.yaw = dir; h.lunge = 1.2; }
-    h.lungeLeft = h.lunge; h.lungeX = Math.sin(h.yaw); h.lungeZ = Math.cos(h.yaw);
+    // 前冲方向：推着摇杆走时沿移动方向，出刀不把人拽离要去的地方；站定时沿刀的方向（突进手感）
+    const lungeYaw = has ? Math.atan2(wx, wz) : h.yaw;
+    h.lungeLeft = h.lunge; h.lungeX = Math.sin(lungeYaw); h.lungeZ = Math.cos(lungeYaw);
     h.lungeT = Math.min(0.16, (A.hit - A.start) / (A.speed * sp) * 0.85);
     h.P.play(A.clip, { start: A.start, speed: A.speed * sp, loop: false, fade: 0.05, restart: true });
     h.trail.cut(); this.audio.sfx('swing', 2);
