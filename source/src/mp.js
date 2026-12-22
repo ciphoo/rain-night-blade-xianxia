@@ -27,6 +27,7 @@ export class MP {
     this.url = '';
     this.account = opt.account || null;   // 账号：登录了才带 token，结算才知道记到谁名下
     this.onSave = opt.onSave || null;     // 存档变了：让外面刷新一下界面
+    this._boundToken = '';                // 已经告诉服务端的账号 token（中途登录时补发）
 
     this.actors = new Map();     // id -> { a, kind, x, z, yaw, tx, tz, tyaw, st, hp, mx, dead, t }
     this.local = null;           // 本地英雄的影子
@@ -54,6 +55,7 @@ export class MP {
       // 连不上多半是服务端地址过期（隧道域名会变）：给一句能照着做的提示，别让人干等
       if (k === 'err' && !this.opt.url) this.status += '（服务端地址可能已过期，把最新链接发给同伴）';
       this._hud();
+      if (k === 'ok') this._syncAuth(true);
     };
     this.net.onWelcome = (m) => { this.me = m.id; this.seed = m.seed; this._hud(); };
     this.net.onSnap = (s) => this._onSnap(s);
@@ -69,7 +71,7 @@ export class MP {
     if (acctBox) acctBox.classList.add('mp');
     if (this.account) {
       const prev = this.account.onchange;
-      this.account.onchange = () => { if (prev) prev(); this._acctHud(); };
+      this.account.onchange = () => { if (prev) prev(); this._acctHud(); this._syncAuth(); };
     }
     this._buildHud();
     this._bindKeys();
@@ -99,6 +101,7 @@ export class MP {
     this.url = base + (base.indexOf('?') >= 0 ? '&' : '?') + 'room=' + encodeURIComponent(this.room) + '&name=' + encodeURIComponent(this.name);
     // 登录了就把账号 token 带上：结算时服务端才知道该把这局的收获记到哪个账号
     if (acct && acct.token) this.url += '&token=' + encodeURIComponent(acct.token);
+    this._boundToken = (acct && acct.token) || '';
     this.net.url = this.url;
     this.status = '连接中…'; this._hud();
     this.net.connect();
@@ -160,6 +163,21 @@ export class MP {
     if (!b) return;
     const a = this.account;
     b.textContent = a && a.logged ? ('账号：' + (a.user && a.user.name ? a.user.name : a.name)) : '账号：未登录 · 点此登录';
+  }
+
+  // 账号绑定：已连上房间之后才登录（或登出）时，把 token 通过现有连接补发给服务端，
+  // 让服务端把账号绑到当前这个角色上。不重连——重连会把角色送回出生点、丢掉登录前捡的货。
+  _syncAuth(force) {
+    const acct = this.account;
+    const tok = (acct && acct.token) || '';
+    const changed = tok !== this._boundToken;
+    if (!force && !changed) return;
+    if (!tok && !this._boundToken) return;
+    this._boundToken = tok;
+    if (this.net && this.net.connected) this.net.send({ t: 'auth', token: tok });
+    // 中途登录且账号云档还不存在时，用本机这份把云档建起来，结算时服务端才能直接写入
+    if (changed && tok && acct && acct.attached) { try { saveMeta(loadMeta()); } catch (e) { /* 推不上去就等结算兜底 */ } }
+    this._acctHud();
   }
 
   _say(t) {

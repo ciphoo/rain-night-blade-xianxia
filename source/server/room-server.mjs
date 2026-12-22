@@ -208,6 +208,18 @@ attachWS(server, '/ws', (conn, req) => {
       // 房主 = 第一个进来的人
       if (room.order[0] !== pid) { conn.send(JSON.stringify({ k: 'err', why: '只有房主能开局' })); return; }
       if (!room.start()) conn.send(JSON.stringify({ k: 'err', why: '开不了' }));
+    } else if (m.t === 'auth') {
+      // 中途登录 / 登出：把账号绑到当前这个角色上（不重连，角色位置和已捡的货都不动）
+      const t = String(m.token || '').slice(0, 64);
+      const a = t ? auth.userOf(t) : null;
+      if (a) {
+        room._accts.set(pid, { token: t, name: a.name });
+        conn.send(JSON.stringify({ k: 'auth', ok: true, name: a.name }));
+        log('auth-bind', pid, '账号 ' + a.name);
+      } else {
+        room._accts.delete(pid);
+        conn.send(JSON.stringify({ k: 'auth', ok: false, why: t ? '登录已失效' : '未登录' }));
+      }
     } else if (m.t === 'ping') conn.send(JSON.stringify({ k: 'pong', t: Date.now() }));
   });
 
