@@ -6,10 +6,13 @@ import { DIFF, CHARGE_FULL } from './game.js';
 import { CONT } from './map.js';
 import { VP, getMode } from './vp.js';
 import { HALF, SITE_INFO } from './sim/layout.js';
+import { S, SF, T, THEME_ID, itN, itD, itG, ctN, enN } from './theme/strings.js';
 
 // ============================================================
 // 界面：标题 / 营地（出战·仓库·行商·营帐）/ 局内 HUD / 行囊 / 结算
 // + 输入接线（浮动摇杆、斩 闪 搜 药 囊、键盘鼠标）
+//
+// 题材：所有「给人看的字」都走 theme/strings.js 的文案表（内部值一个不动）。
 // ============================================================
 const $ = (id) => document.getElementById(id);
 const show = (el, on) => el.classList.toggle('hide', !on);
@@ -18,8 +21,8 @@ const fmt = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + 
 const coarse = () => !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 const isEq = (d) => d.c === 'weapon' || d.c === 'armor' || d.c === 'charm';
 const PAD_KEYS = ['bBag', 'bHeal', 'bSearch', 'bDash', 'bUlt', 'bUse', 'bAtk'];   // 第六批：「用」也一起参与平台角标避让
-const descOf = (d) => d.d || '来历不明';   // 没有文案的物品（老物品 / 坏档里混进来的）不再显示字面量 undefined
-const kitName = (k) => { const K = KITS.find((x) => x.id === k); return K ? K.n : '空手'; };   // 第十批：行装名字（推荐 / 重置提示用）
+const descOf = (id, d) => itD(id, d) || S('t.unknownDesc');   // 没有文案的物品（老物品 / 坏档里混进来的）不再显示字面量 undefined
+const kitName = (k) => { const K = KITS.find((x) => x.id === k); return K ? S('kit.' + K.id, K.n) : S('t.noWeapon'); };   // 第十批：行装名字（推荐 / 重置提示用）
 
 /* 暗黑皮肤第五刀（UI 稀有度色）：普通=白 / 精良=蓝 / 珍=紫 / 绝=橙。
    sim/items.js 里的 RAR 是游戏逻辑口径（不许改），这里在表现层另开一份暗黑调色板，
@@ -29,15 +32,15 @@ const rarC = (r) => RARC[r] || RARC[0];
 
 function chip(id, attrs, cls) {
   const d = ITEMS[id];
-  if (!d) return '<div class="it empty"><b>?</b><i>未知</i></div>';   // 存档里混进不认识的 id 时占个位，不让整页崩掉
-  return '<button class="it r' + d.r + (cls ? ' ' + cls : '') + '"' + (attrs ? ' ' + attrs : '') + ' style="--rc:' + rarC(d.r) + '"><b>' + d.g + '</b><i>' + d.n + '</i></button>';
+  if (!d) return '<div class="it empty"><b>?</b><i>' + S('t.slotUnknown') + '</i></div>';   // 存档里混进不认识的 id 时占个位，不让整页崩掉
+  return '<button class="it r' + d.r + (cls ? ' ' + cls : '') + '"' + (attrs ? ' ' + attrs : '') + ' style="--rc:' + rarC(d.r) + '"><b>' + itG(id, d) + '</b><i>' + itN(id, d) + '</i></button>';
 }
 function empty(t) { return '<div class="it empty"><b>空</b><i>' + t + '</i></div>'; }
 function gridHTML(bag, act, sel, w) {
   let h = '<div class="grid" style="padding-bottom:' + (bag.rows / bag.cols * 100) + '%">';
   bag.items.forEach((it, i) => {
     const d = ITEMS[it.id]; if (!d) return;
-    h += '<button class="it r' + d.r + (sel === i ? ' sel' : '') + '" data-act="' + act + '" data-i="' + i + '"' + (w ? ' data-w="' + w + '"' : '') + ' style="--rc:' + rarC(d.r) + ';left:' + (it.x / bag.cols * 100) + '%;top:' + (it.y / bag.rows * 100) + '%;width:' + (it.w / bag.cols * 100) + '%;height:' + (it.h / bag.rows * 100) + '%"><b>' + d.g + '</b><i>' + d.n + '</i></button>';
+    h += '<button class="it r' + d.r + (sel === i ? ' sel' : '') + '" data-act="' + act + '" data-i="' + i + '"' + (w ? ' data-w="' + w + '"' : '') + ' style="--rc:' + rarC(d.r) + ';left:' + (it.x / bag.cols * 100) + '%;top:' + (it.y / bag.rows * 100) + '%;width:' + (it.w / bag.cols * 100) + '%;height:' + (it.h / bag.rows * 100) + '%"><b>' + itG(it.id, d) + '</b><i>' + itN(it.id, d) + '</i></button>';
   });
   return h + '</div>';
 }
@@ -59,18 +62,36 @@ export class UI {
     const ar = $('arrows');
     for (let i = 0; i < 9; i++) { const el = document.createElement('div'); el.className = 'arw'; el.innerHTML = '<i></i><b></b>'; ar.appendChild(el); this.arrows.push(el); }
     this._wire();
+    this._themeLabels();
     this._syncInputMode(); this._orient();
   }
 
   // ---------------- 输入模式 / 屏幕方向 ----------------
+  /* 题材：虚拟键上的字（斩 / 闪 / 绝 / 搜 / 药 / 囊 / 用）、标题页与妖王血条的名字走文案表。
+     只改按钮里的第一个文本节点 —— 键上的计数 <i>（药 0 / 用 0）不能动。
+     data-theme 挂在 <html> 上：CSS 皮肤（玉石 / 水墨 / 符纹）按它切。 */
+  _themeLabels() {
+    const B = [['bAtk', 'act.atk'], ['bDash', 'act.dash'], ['bUlt', 'act.ult'], ['bSearch', 'act.search'], ['bHeal', 'act.heal'], ['bBag', 'act.bag'], ['bUse', 'act.use']];
+    for (const [id, key] of B) {
+      const el = $(id); if (!el) continue;
+      const txt = S(key);
+      for (const nd of el.childNodes) if (nd.nodeType === 3) { if (nd.data !== txt) nd.data = txt; break; }
+    }
+    const bn = $('bossN'); if (bn) bn.textContent = S('t.bossBar');
+    const tt = document.querySelector('#title .tt'); if (tt) tt.textContent = S('t.gameTitle');
+    const sl = document.querySelector('#title .seal'); if (sl) sl.textContent = S('t.seal');
+    const sb = document.querySelector('#title .sub'); if (sb) sb.textContent = S('t.subtitle');
+    const rt = document.querySelector('#rotate b'); if (rt) rt.textContent = S('t.rotate');
+    document.documentElement.setAttribute('data-theme', THEME_ID);
+  }
   _touchUI() { return this.input.touch || coarse(); }   // 收到过真实触摸也算触屏（触屏笔记本默认按桌面显示，一碰就切过来）
   /* 现在能操作角色吗：单机看 game.state === 'raid'，联机看房间是否已开局 */
   _canAct() { return this.mp ? !!this.mp.started : !!(this.game && this.game.state === 'raid'); }
   /* 触屏 / 桌面两套界面：标题页按键提示、虚拟按键、行囊面板靠左（#ui.touchui） */
   _syncInputMode() {
     const t = this._touchUI();
-    $('keys').textContent = t ? '左半屏拖动走位 · 点「斩」出刀、按住蓄力 ·「闪」躲红圈 ·「绝」放绝技 ·「搜」搜刮 ·「药」疗伤 ·「用」推箱 / 点火' : 'WASD 走位 · J / 鼠标左键 出刀（按住蓄力）· 空格 闪避 · L 绝技 · E 搜刮 · Q 服药 · C 用（推箱 / 点火）· Tab 行囊';
-    const tp = document.querySelector('#title .tap'); if (tp) tp.textContent = t ? '轻触屏幕开始' : '点击开始';   // 第十批 C：触屏别再说「点击」
+    $('keys').textContent = t ? S('t.keysTouch') : S('t.keysDesk');
+    const tp = document.querySelector('#title .tap'); if (tp) tp.textContent = t ? S('t.touchStart') : S('t.clickStart');   // 第十批 C：触屏别再说「点击」
     $('ui').classList.toggle('touchui', t);
     $('pad').classList.toggle('mp', !!this.mp);
     show($('pad'), this._canAct() && t);
@@ -104,8 +125,8 @@ export class UI {
   }
   /* 可视视口变了（Safari 工具栏展开/收起、旋屏）：重判朝向，让按键避让重新采样 */
   relayout() { this._orient(); this._padT = 0; }
-  raidHint() { return this._touchUI() ? '左半屏拖动走位 · 点「斩」出刀，按住蓄力 · 红圈用「闪」躲 ·「绝」放绝技 ·「用」推箱 / 点火' : 'WASD 走位 · J / 鼠标左键出刀，按住蓄力 · 空格闪避 · L 绝技 · E 搜刮 · C 用'; }
-  _disarm() { this.abandonArmed = false; $('pAbandon').textContent = '弃刀而逃'; $('pWarn').textContent = '弃刀而逃视同身死：行囊与装备全丢'; }
+  raidHint() { return this._touchUI() ? S('t.raidHintTouch') : S('t.raidHintDesk'); }
+  _disarm() { this.abandonArmed = false; $('pAbandon').textContent = S('t.abandon'); $('pWarn').textContent = S('t.abandonWarn'); }
 
   // ---------------- 输入接线 ----------------
   _wire() {
@@ -263,150 +284,150 @@ export class UI {
   // ---------------- 营地 ----------------
   renderCamp() {
     const g = this.game, m = g.meta, st = g.stats, bag = bagOf(m);
-    const tabs = [['raid', '出战'], ['stash', '仓库'], ['trade', '行商'], ['tal', '天赋'], ['legacy', '寨志'], ['tent', '营帐']];
-    let h = '<div class="campBox"><div class="campHead"><div class="ct">雨夜刀</div><div class="cs"><span class="sil">银 ' + m.silver + '</span>出击 ' + m.st.raids + ' · 撤离 ' + m.st.out + ' · 身死 ' + m.st.dead + '<br>斩敌 ' + m.st.kills + ' · 单趟最高 ¥' + m.st.best + '</div></div>';
-    h += '<div class="tabs">' + tabs.map((t) => '<button data-act="tab" data-k="' + t[0] + '"' + (this.tab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>').join('') + '</div>';
+    const tabs = [['raid', 't.campRaid'], ['stash', 't.campStash'], ['trade', 't.campTrade'], ['tal', 't.campTal'], ['legacy', 't.campLegacy'], ['tent', 't.campTent']];
+    let h = '<div class="campBox"><div class="campHead"><div class="ct">' + S('t.gameTitle') + '</div><div class="cs"><span class="sil">' + S('t.campSilver') + m.silver + '</span>' + S('t.campRaids') + m.st.raids + ' · ' + S('t.campOut') + m.st.out + ' · ' + S('t.campDead') + m.st.dead + '<br>' + S('t.campKills') + m.st.kills + ' · ' + S('t.campBest') + m.st.best + '</div></div>';
+    h += '<div class="tabs">' + tabs.map((t) => '<button data-act="tab" data-k="' + t[0] + '"' + (this.tab === t[0] ? ' class="on"' : '') + '>' + S(t[1]) + '</button>').join('') + '</div>';
     h += '<div class="campBody">' + (g.campMsg ? '<div class="campmsg">' + g.campMsg + '</div>' : '') + this._saveNote() + (this.tab === 'raid' ? this._tabRaid(m, st, bag) : this.tab === 'stash' ? this._tabStash(m, bag) : this.tab === 'trade' ? this._tabTrade(m) : this.tab === 'tal' ? this._tabTal(m) : this.tab === 'legacy' ? this._tabLegacy(m) : this._tabTent(m)) + '</div>';
     // 出战按钮固定在底部：手机横屏下营地内容要滚动，按钮不能被滚到屏幕外
-    if (this.tab === 'raid') h += '<div class="campFoot"><button class="go" data-act="go">夜探黑风寨</button></div>';
+    if (this.tab === 'raid') h += '<div class="campFoot"><button class="go" data-act="go">' + S('t.campGo') + '</button></div>';
     h += '</div>';
     $('camp').innerHTML = h;
   }
   /* 读档出过事才提示：坏档已备份并重置 / 剔除了不认识的物品 / 旧存档的寨主令已折成银两。点「知道了」收起 */
   _saveNote() {
-    const S = saveState, notes = [];
-    if (S.bad) notes.push('存档损坏，已备份到 rainblade25d.v1.bad，并重置为新档。');
-    else if (S.backed) notes.push('原始存档已备份到 rainblade25d.v1.bad。');
-    if (S.dropped) notes.push('存档里 ' + S.dropped + ' 件不认识的物品已移除。');
-    if (S.tokenSilver) notes.push('旧存档里的寨主令已折成 ¥' + S.tokenSilver + '（寨主令不再能带出局）。');
-    return notes.length && !S.dismissed ? '<div class="savenote"><span>' + notes.join(' ') + '</span><button class="mini" data-act="note">知道了</button></div>' : '';
+    const SS = saveState, notes = [];
+    if (SS.bad) notes.push(S('t.msgNoteBad'));
+    else if (SS.backed) notes.push(S('t.msgNoteBacked'));
+    if (SS.dropped) notes.push(SF('t.msgNoteDropped', null, SS.dropped));
+    if (SS.tokenSilver) notes.push(SF('t.msgNoteToken', null, SS.tokenSilver));
+    return notes.length && !SS.dismissed ? '<div class="savenote"><span>' + notes.join(' ') + '</span><button class="mini" data-act="note">' + S('t.noteOk') + '</button></div>' : '';
   }
   _tabRaid(m, st, bag) {
     let h = '<div class="diffRow">';
-    for (const d of DIFF) h += '<button class="diff' + (this.diff === d.id ? ' on' : '') + '" data-act="diff" data-k="' + d.id + '"><div class="dn">' + d.n + '</div><div class="dd">' + d.d + '</div><div class="dm">时限 ' + fmt(d.time) + ' · 货价 ×' + d.loot + '</div></button>';
-    h += '</div><div class="load"><div class="lt">此行装备</div><div class="lrow">' + chip(m.equip.weapon) + chip(m.equip.armor) + (m.equip.charm[0] ? chip(m.equip.charm[0]) : empty('秘籍')) + (m.equip.charm[1] ? chip(m.equip.charm[1]) : empty('秘籍')) + '</div>';
+    for (const d of DIFF) h += '<button class="diff' + (this.diff === d.id ? ' on' : '') + '" data-act="diff" data-k="' + d.id + '"><div class="dn">' + S('diff.' + d.id, d.n) + '</div><div class="dd">' + S('diffd.' + d.id, d.d) + '</div><div class="dm">时限 ' + fmt(d.time) + ' · 货价 ×' + d.loot + '</div></button>';
+    h += '</div><div class="load"><div class="lt">' + S('t.campLoad') + '</div><div class="lrow">' + chip(m.equip.weapon) + chip(m.equip.armor) + (m.equip.charm[0] ? chip(m.equip.charm[0]) : empty(S('t.slotCharm'))) + (m.equip.charm[1] ? chip(m.equip.charm[1]) : empty(S('t.slotCharm'))) + '</div>';
     let heal = 0; for (const it of bag.items) { const d = ITEMS[it.id]; if (d.c === 'use' && d.use !== 'haste') heal++; }
-    h += '<div class="lstat">气血 ' + st.maxHp + ' · 刀伤 ' + st.dmg.toFixed(1) + ' · 暴击 ' + Math.round(st.crit * 100) + '% · 减伤 ' + Math.round(st.red * 100) + '% · 闪避冷却 ' + st.dashCd.toFixed(2) + ' 秒</div>';
-    h += '<div class="lstat">行囊 ' + bag.items.length + ' 件 · 占 ' + bag.used() + '/' + bag.cap() + ' 格 · 伤药 ' + heal + ' 件（去「仓库」调整）</div></div>';
+    h += '<div class="lstat">' + S('t.campHp') + st.maxHp + ' · ' + S('t.campDmg') + st.dmg.toFixed(1) + ' · ' + S('t.campCrit') + Math.round(st.crit * 100) + '% · ' + S('t.campRed') + Math.round(st.red * 100) + '% · ' + S('t.campDashCd') + st.dashCd.toFixed(2) + ' 秒</div>';
+    h += '<div class="lstat">' + S('t.campBag') + bag.items.length + ' 件 · 占 ' + bag.used() + '/' + bag.cap() + ' 格 · ' + S('t.campHeal') + heal + ' 件（去「' + S('t.campStash') + '」调整）</div></div>';
     // 打点接应：掏钱让接应的人早点到
-    h += '<div class="bribe"><div class="lt">打点接应 <span class="dim">接应的人到了，撤离点才开</span></div><div class="brow2">';
-    for (const b of [[0, '不打点', '60 秒后到'], [300, '¥300', '35 秒后到'], [600, '¥600', '15 秒后到']]) h += '<button class="br' + (this.bribe === b[0] ? ' on' : '') + '" data-act="bribe" data-k="' + b[0] + '"' + (b[0] > m.silver ? ' disabled' : '') + '>' + b[1] + '<i>' + b[2] + '</i></button>';
+    h += '<div class="bribe"><div class="lt">' + S('t.campBribe') + ' <span class="dim">' + S('t.campBribeNote') + '</span></div><div class="brow2">';
+    for (const b of [[0, S('t.campNoBribe'), '60 秒后到'], [300, S('t.campBribe1'), '35 秒后到'], [600, S('t.campBribe2'), '15 秒后到']]) h += '<button class="br' + (this.bribe === b[0] ? ' on' : '') + '" data-act="bribe" data-k="' + b[0] + '"' + (b[0] > m.silver ? ' disabled' : '') + '>' + b[1] + '<i>' + b[2] + '</i></button>';
     h += '</div></div>';
     h += this._kitHTML(m);
-    h += '<div class="tip">从南边竹林摸进去，搜刮容器，在天亮前赶到撤离点（东篱 / 西径 / 寨后密道）。<br>撤离成功：行囊原样带回。身死或天亮被围：行囊与身上装备全丢。</div>';
+    h += '<div class="tip">' + S('t.campTip') + '</div>';
     return h;
   }
   _kitHTML(m) {
-    let h = '<div class="kitsec"><div class="lt">行装 <span class="dim">每局出门带一套 · 在「寨志」里营造解锁</span></div><div class="kitrow">';
+    let h = '<div class="kitsec"><div class="lt">' + S('t.kitTitle') + ' <span class="dim">' + S('t.kitNote') + '</span></div><div class="kitrow">';
     for (const k of KITS) {
       const un = k.id === '' || (m.bld && m.bld[k.bld] >= 1), on = kitOf(m) === k.id;
       const B = k.bld ? BLDS.find((x) => x.id === k.bld) : null;
-      h += '<button class="kit' + (on ? ' on' : '') + '" data-act="kit" data-k="' + k.id + '"' + (un ? '' : ' disabled') + '><b>' + k.n + '</b><i>' + (un ? k.d : '未解锁 · 需营造「' + (B ? B.n : '') + '」') + '</i></button>';
+      h += '<button class="kit' + (on ? ' on' : '') + '" data-act="kit" data-k="' + k.id + '"' + (un ? '' : ' disabled') + '><b>' + S('kit.' + k.id, k.n) + '</b><i>' + (un ? S('kitd.' + k.id, k.d) : SF('t.kitLocked', null, B ? S('bld.' + B.id, B.n) : '')) + '</i></button>';
     }
     // 第十批（B9）：局外重置 / 推荐入口 —— 只改选择的难度、打点与行装，不动任何数值；初始默认（空手 / 不打点 / 闯）下重置按钮禁用
     const rk = recommendKit(m), dirty = m.kit !== '' || this.bribe !== 0 || this.diff !== 'chuang';
-    h += '</div><div class="kitops"><button class="mini" data-act="kitreco">推荐配置</button><button class="mini" data-act="kitreset"' + (dirty ? '' : ' disabled') + '>重置选择</button>'
-      + '<span class="dim">' + (rk.kit ? '推荐「' + kitName(rk.kit) + '」：' + rk.why : '还没解锁任何行装：先去「寨志」营造一处') + '</span></div></div>';
+    h += '</div><div class="kitops"><button class="mini" data-act="kitreco">' + S('t.kitReco') + '</button><button class="mini" data-act="kitreset"' + (dirty ? '' : ' disabled') + '>' + S('t.kitReset') + '</button>'
+      + '<span class="dim">' + (rk.kit ? '推荐「' + kitName(rk.kit) + '」：' + rk.why : S('t.kitRecoNone')) + '</span></div></div>';
     return h;
   }
   _tabLegacy(m) {
     const rb = recommendBld(m), rB = rb ? BLDS.find((x) => x.id === rb) : null;
     const rLv = rB ? ((m.bld && m.bld[rb]) || 0) : 0;
-    let h = '<div class="sec">营寨营造 <span class="dim">银 ¥' + m.silver + ' · 用带回的银两与财货</span></div>'
-      + '<div class="kitops"><button class="mini" data-act="bldreco">推荐营造</button><span class="dim">'
-      + (rB ? '推荐按「望楼 → 火器房 → 暗渠 → 药庐」挑第一座眼下就能建 / 升的：' + rB.n + '（' + (rLv === 0 ? '建一阶' : '升二阶') + '）' : '眼下没有能营造的：先攒够银两 / 财货，或把对应志业做完') + '</span></div><div class="shop">';
+    let h = '<div class="sec">' + S('t.bldTitle') + ' <span class="dim">' + SF('t.bldSilverNote', null, m.silver) + '</span></div>'
+      + '<div class="kitops"><button class="mini" data-act="bldreco">' + S('t.bldReco') + '</button><span class="dim">'
+      + (rB ? SF('t.bldRecoHint', null, S('bld.' + rB.id, rB.n), rLv === 0 ? S('t.bldBuild1') : S('t.bldUp')) : S('t.bldRecoNone')) + '</span></div><div class="shop">';
     for (const B of BLDS) {
       const lv = (m.bld && m.bld[B.id]) || 0, n = nextBld(m, B.id);
       let pips = ''; for (let i = 0; i < 2; i++) pips += i < lv ? '●' : '○';
-      h += '<div class="bcard"><div class="bhead"><b>' + B.n + '</b><span class="pips">' + pips + '</span><span class="blv">' + (lv === 0 ? '未建' : lv === 1 ? '一阶' : '二阶') + '</span></div>';
-      h += '<div class="bline' + (lv >= 1 ? ' on' : '') + '"><em>一阶</em>' + B.d + '</div>';
-      h += '<div class="bline' + (lv >= 2 ? ' on' : '') + '"><em>二阶</em>' + B.d2 + '</div>';
-      if (n.done) h += '<div class="bcost dim">已满</div>';
+      h += '<div class="bcard"><div class="bhead"><b>' + S('bld.' + B.id, B.n) + '</b><span class="pips">' + pips + '</span><span class="blv">' + (lv === 0 ? S('t.bldNone') : lv === 1 ? S('t.bldLv1') : S('t.bldLv2')) + '</span></div>';
+      h += '<div class="bline' + (lv >= 1 ? ' on' : '') + '"><em>' + S('t.bldLv1') + '</em>' + S('bldd.' + B.id, B.d) + '</div>';
+      h += '<div class="bline' + (lv >= 2 ? ' on' : '') + '"><em>' + S('t.bldLv2') + '</em>' + S('bldd2.' + B.id, B.d2) + '</div>';
+      if (n.done) h += '<div class="bcost dim">' + S('t.bldMax') + '</div>';
       else {
-        const mats = n.mats.map((x) => '<span class="' + (x.ok ? 'ok' : 'no') + '">' + ITEMS[x.id].n + ' ' + x.have + '/' + x.n + '</span>').join('');
+        const mats = n.mats.map((x) => '<span class="' + (x.ok ? 'ok' : 'no') + '">' + itN(x.id, ITEMS[x.id]) + ' ' + x.have + '/' + x.n + '</span>').join('');
         h += '<div class="bcost"><span class="' + (n.silverOk ? 'ok' : 'no') + '">银 ¥' + n.silver + '</span>' + mats
-          + (n.goal ? '<span class="' + (n.goal.ok ? 'ok' : 'no') + '">志业·' + n.goal.n + ' ' + n.goal.have + '/' + n.goal.need + '</span>' : '') + '</div>';
-        h += '<button class="mini bbtn" data-act="bld" data-k="' + B.id + '"' + (n.can ? '' : ' disabled') + '>' + (lv === 0 ? '营造' : '升二阶') + '</button>';
+          + (n.goal ? '<span class="' + (n.goal.ok ? 'ok' : 'no') + '">志业·' + S('goal.' + n.goal.id, n.goal.n) + ' ' + n.goal.have + '/' + n.goal.need + '</span>' : '') + '</div>';
+        h += '<button class="mini bbtn" data-act="bld" data-k="' + B.id + '"' + (n.can ? '' : ' disabled') + '>' + (lv === 0 ? S('t.bldBuild') : S('t.bldUp')) + '</button>';
       }
       h += '</div>';
     }
-    h += '</div><div class="sec">寨志 · 志业 <span class="dim">跨局累计 · 身死也照算</span></div><div class="shop">';
+    h += '</div><div class="sec">' + S('t.legacyTitle') + ' <span class="dim">' + S('t.legacyNote') + '</span></div><div class="shop">';
     for (const g of goalsOf(m)) {
       const p = Math.round(g.val / g.need * 100);
-      h += '<div class="goal' + (g.done ? ' on' : '') + '"><div class="ghead"><b>' + g.n + '</b><span>' + g.val + ' / ' + g.need + (g.done ? ' · 已成' : '') + '</span></div><div class="gbar"><i style="width:' + p + '%"></i></div><div class="gd">' + g.d + ' → 解锁「' + g.bn + '」二阶</div></div>';
+      h += '<div class="goal' + (g.done ? ' on' : '') + '"><div class="ghead"><b>' + S('goal.' + g.id, g.n) + '</b><span>' + g.val + ' / ' + g.need + (g.done ? ' · ' + S('t.goalDone') : '') + '</span></div><div class="gbar"><i style="width:' + p + '%"></i></div><div class="gd">' + S('goald.' + g.id, g.d) + ' → ' + SF('t.goalUnlock', null, S('bld.' + g.bld, g.bn)) + '</div></div>';
     }
-    return h + '</div><div class="tip">营造扣的是仓库或行囊里的银两与指定财货（可先在「仓库 / 行商」调货）。一阶在「出战」里多一套可选行装（每局只能带一套）；二阶是永久传承，要先完成对应志业。</div>';
+    return h + '</div><div class="tip">' + S('t.legacyTip') + '</div>';
   }
   _tabStash(m, bag) {
     const s = this.sel;
     const slot = (t, id, sk, k) => id ? chip(id, 'data-act="slot" data-s="' + sk + '" data-k="' + k + '"', s && s.w === 'eq' && s.s === sk && s.k === k ? 'sel' : '') : empty(t);
-    let h = '<div class="sec">装备</div><div class="eqRow">' + slot('兵器', m.equip.weapon, 'weapon', 0) + slot('护具', m.equip.armor, 'armor', 0) + slot('秘籍', m.equip.charm[0], 'charm', 0) + slot('秘籍', m.equip.charm[1], 'charm', 1) + '</div>';
-    h += '<div class="dim" style="margin-top:6px;line-height:1.7">' + SETS.map((s) => { const on = m.equip.charm.indexOf(s.a) >= 0 && m.equip.charm.indexOf(s.b) >= 0; return '<span' + (on ? ' class="hot"' : '') + '>套装「' + s.n + '」' + (on ? '（已凑齐）' : '') + '：' + ITEMS[s.a].n + ' + ' + ITEMS[s.b].n + ' → ' + s.d + '</span>'; }).join('<br>') + '</div>';
-    h += '<div class="sec">行囊 <span class="dim">' + bag.used() + '/' + bag.cap() + ' 格 · 带入局内</span></div>' + gridHTML(bag, 'pick', s && s.w === 'bag' ? s.i : -1, 'bag') + '<div class="dim" style="text-align:center;margin-top:4px">行囊</div>';
-    h += '<div class="sec">仓库 <span class="dim">' + m.stash.length + ' 件 · 身死也不会丢</span></div><div class="stash">';
+    let h = '<div class="sec">' + S('t.eqTitle') + '</div><div class="eqRow">' + slot(S('t.slotWeapon'), m.equip.weapon, 'weapon', 0) + slot(S('t.slotArmor'), m.equip.armor, 'armor', 0) + slot(S('t.slotCharm'), m.equip.charm[0], 'charm', 0) + slot(S('t.slotCharm'), m.equip.charm[1], 'charm', 1) + '</div>';
+    h += '<div class="dim" style="margin-top:6px;line-height:1.7">' + SETS.map((s, i) => { const on = m.equip.charm.indexOf(s.a) >= 0 && m.equip.charm.indexOf(s.b) >= 0; return '<span' + (on ? ' class="hot"' : '') + '>套装「' + S('set.' + i, s.n) + '」' + (on ? S('t.setOn') : '') + '：' + itN(s.a, ITEMS[s.a]) + ' + ' + itN(s.b, ITEMS[s.b]) + ' → ' + S('setd.' + i, s.d) + '</span>'; }).join('<br>') + '</div>';
+    h += '<div class="sec">' + S('t.bagTitle') + ' <span class="dim">' + SF('t.bagNote', null, bag.used() + '/' + bag.cap()) + '</span></div>' + gridHTML(bag, 'pick', s && s.w === 'bag' ? s.i : -1, 'bag') + '<div class="dim" style="text-align:center;margin-top:4px">' + S('t.bagCaption') + '</div>';
+    h += '<div class="sec">' + S('t.stashTitle') + ' <span class="dim">' + SF('t.stashNote', null, m.stash.length) + '</span></div><div class="stash">';
     m.stash.forEach((id, i) => { h += chip(id, 'data-act="pick" data-w="stash" data-i="' + i + '"', s && s.w === 'stash' && s.i === i ? 'sel' : ''); });
-    h += m.stash.length ? '</div>' : '<span class="dim">空</span></div>';
+    h += m.stash.length ? '</div>' : '<span class="dim">' + S('t.empty') + '</span></div>';
     return h + this._det(m);
   }
   _det(m) {
-    const s = this.sel; if (!s) return '<div class="tip">点一件物品查看</div>';
+    const s = this.sel; if (!s) return '<div class="tip">' + S('t.pickItem') + '</div>';
     let id = null, from = '';
     if (s.w === 'eq') { id = s.s === 'charm' ? m.equip.charm[s.k] : m.equip[s.s]; from = 'eq'; } else if (s.w === 'bag' || s.w === 'stash') { id = m[s.w][s.i]; from = s.w; }
-    if (!id || !ITEMS[id]) return '<div class="tip">点一件物品查看</div>';
+    if (!id || !ITEMS[id]) return '<div class="tip">' + S('t.pickItem') + '</div>';
     const d = ITEMS[id]; let btns = '';
-    if (from === 'eq') { if (id !== 'cleaver' && id !== 'cloth') btns += '<button data-act="unequip" data-s="' + s.s + '" data-k="' + s.k + '">卸下</button>'; }
+    if (from === 'eq') { if (id !== 'cleaver' && id !== 'cloth') btns += '<button data-act="unequip" data-s="' + s.s + '" data-k="' + s.k + '">' + S('t.unequip') + '</button>'; }
     else {
-      if (isEq(d)) btns += '<button data-act="equip" data-k="' + id + '" data-w="' + from + '">装备</button>';
-      if (d.c === 'pack') btns += '<button data-act="pack" data-k="' + id + '">使用</button>';
-      if (from === 'stash' && d.c !== 'pack') btns += '<button data-act="move" data-k="' + id + '" data-w="stash" data-t="bag">带上</button>';   // 仓库里的装备也能先放进行囊、局内再换
-      if (from === 'bag') btns += '<button data-act="move" data-k="' + id + '" data-w="bag" data-t="stash">存入</button>';
-      btns += '<button data-act="sell" data-k="' + id + '" data-w="' + from + '">卖 ¥' + sellPrice(m, id) + '</button>';
+      if (isEq(d)) btns += '<button data-act="equip" data-k="' + id + '" data-w="' + from + '">' + S('t.equip') + '</button>';
+      if (d.c === 'pack') btns += '<button data-act="pack" data-k="' + id + '">' + S('t.use') + '</button>';
+      if (from === 'stash' && d.c !== 'pack') btns += '<button data-act="move" data-k="' + id + '" data-w="stash" data-t="bag">' + S('t.take') + '</button>';   // 仓库里的装备也能先放进行囊、局内再换
+      if (from === 'bag') btns += '<button data-act="move" data-k="' + id + '" data-w="bag" data-t="stash">' + S('t.put') + '</button>';
+      btns += '<button data-act="sell" data-k="' + id + '" data-w="' + from + '">' + SF('t.sell', null, sellPrice(m, id)) + '</button>';
     }
-    return '<div class="det" style="--rc:' + rarC(d.r) + '"><div class="dn2">' + d.n + '</div><div class="dd2">' + descOf(d) + ' · 估值 ¥' + d.v + '</div>' + btns + '</div>';
+    return '<div class="det" style="--rc:' + rarC(d.r) + '"><div class="dn2">' + itN(id, d) + '</div><div class="dd2">' + descOf(id, d) + ' · ' + SF('t.val', null, d.v) + '</div>' + btns + '</div>';
   }
   _tabTrade(m) {
-    const mk = marketOf(m), tag = (id) => (mk.hot.indexOf(id) >= 0 ? '<em class="hot">紧俏 ×1.35</em>' : mk.slow.indexOf(id) >= 0 ? '<em class="slow">滞销 ×0.75</em>' : '');
-    let h = '<div class="sec">行情 <span class="dim">每两趟换一次 · 只影响财货卖价</span></div><div class="mkt"><div class="mkr"><span class="hot">紧俏</span>' + mk.hot.map((id) => chip(id)).join('') + '</div><div class="mkr"><span class="slow">滞销</span>' + mk.slow.map((id) => chip(id)).join('') + '</div></div>';
-    h += '<div class="sec">限量货 <span class="dim">每三趟换一批 · 每样一件</span></div><div class="shop">';
-    for (const l of shopOf(m)) h += '<div class="si"><div class="sn">' + ITEMS[l.id].n + '</div><div class="sd">' + descOf(ITEMS[l.id]) + '</div>' + (l.left > 0 ? '<button data-act="lim" data-k="' + l.id + '"' + (m.silver < l.price ? ' disabled' : '') + '>买 ¥' + l.price + '</button>' : '<span class="dim">已售</span>') + '</div>';
+    const mk = marketOf(m), tag = (id) => (mk.hot.indexOf(id) >= 0 ? '<em class="hot">' + S('t.hotTag') + '</em>' : mk.slow.indexOf(id) >= 0 ? '<em class="slow">' + S('t.slowTag') + '</em>' : '');
+    let h = '<div class="sec">' + S('t.mktTitle') + ' <span class="dim">' + S('t.mktNote') + '</span></div><div class="mkt"><div class="mkr"><span class="hot">' + S('t.hot') + '</span>' + mk.hot.map((id) => chip(id)).join('') + '</div><div class="mkr"><span class="slow">' + S('t.slow') + '</span>' + mk.slow.map((id) => chip(id)).join('') + '</div></div>';
+    h += '<div class="sec">' + S('t.lotTitle') + ' <span class="dim">' + S('t.lotNote') + '</span></div><div class="shop">';
+    for (const l of shopOf(m)) h += '<div class="si"><div class="sn">' + itN(l.id, ITEMS[l.id]) + '</div><div class="sd">' + descOf(l.id, ITEMS[l.id]) + '</div>' + (l.left > 0 ? '<button data-act="lim" data-k="' + l.id + '"' + (m.silver < l.price ? ' disabled' : '') + '>' + SF('t.buy', null, l.price) + '</button>' : '<span class="dim">' + S('t.soldOut') + '</span>') + '</div>';
     const cnt = (id) => m.stash.filter((x) => x === id).length + m.bag.filter((x) => x === id).length;
-    h += '</div><div class="sec">易货 <span class="dim">拿财货直接换，不经银两</span></div><div class="shop">';
-    for (const b of barterOf(m)) { const have = cnt(b.give); h += '<div class="si"><div class="sn">' + ITEMS[b.give].n + ' ×' + b.n + '<div class="dim">你有 ' + have + '</div></div><div class="sd">' + tag(b.give) + ' 换 ' + ITEMS[b.get].n + '：' + descOf(ITEMS[b.get]) + '</div>' + (have >= b.n ? '<button data-act="barter" data-a="' + b.give + '" data-b="' + b.get + '">换</button>' : '<span class="dim">不够</span>') + '</div>'; }
-    h += '</div><div class="sec">买入 <span class="dim">银 ' + m.silver + '</span></div><div class="shop">';
-    for (const id of BUY) h += '<div class="si"><div class="sn">' + ITEMS[id].n + '</div><div class="sd">' + descOf(ITEMS[id]) + '</div><button data-act="buy" data-k="' + id + '"' + (m.silver < buyPrice(id) ? ' disabled' : '') + '>买 ¥' + buyPrice(id) + '</button></div>';
-    h += '</div><div class="sec">卖出 <button class="mini" data-act="sellAll">全卖财货</button></div><div class="shop">';
+    h += '</div><div class="sec">' + S('t.barterTitle') + ' <span class="dim">' + S('t.barterNote') + '</span></div><div class="shop">';
+    for (const b of barterOf(m)) { const have = cnt(b.give); h += '<div class="si"><div class="sn">' + itN(b.give, ITEMS[b.give]) + ' ×' + b.n + '<div class="dim">' + SF('t.have', null, have) + '</div></div><div class="sd">' + tag(b.give) + ' ' + S('t.swap') + ' ' + itN(b.get, ITEMS[b.get]) + '：' + descOf(b.get, ITEMS[b.get]) + '</div>' + (have >= b.n ? '<button data-act="barter" data-a="' + b.give + '" data-b="' + b.get + '">' + S('t.swap') + '</button>' : '<span class="dim">' + S('t.notEnough') + '</span>') + '</div>'; }
+    h += '</div><div class="sec">' + S('t.inTitle') + ' <span class="dim">' + S('t.campSilver') + m.silver + '</span></div><div class="shop">';
+    for (const id of BUY) h += '<div class="si"><div class="sn">' + itN(id, ITEMS[id]) + '</div><div class="sd">' + descOf(id, ITEMS[id]) + '</div><button data-act="buy" data-k="' + id + '"' + (m.silver < buyPrice(id) ? ' disabled' : '') + '>' + SF('t.buy', null, buyPrice(id)) + '</button></div>';
+    h += '</div><div class="sec">' + S('t.outTitle') + ' <button class="mini" data-act="sellAll">' + S('t.sellAll') + '</button></div><div class="shop">';
     let n = 0;
     for (const w of ['bag', 'stash']) m[w].forEach((id) => {
       const d = ITEMS[id]; if (!d) return;
-      n++; h += '<div class="si"><div class="sn">' + d.n + tag(id) + '<div class="dim">' + (w === 'bag' ? '行囊' : '仓库') + '</div></div><div class="sd">' + descOf(d) + '</div><button data-act="sell" data-k="' + id + '" data-w="' + w + '">卖 ¥' + sellPrice(m, id) + '</button></div>';
+      n++; h += '<div class="si"><div class="sn">' + itN(id, d) + tag(id) + '<div class="dim">' + (w === 'bag' ? S('t.bagTitle') : S('t.stashTitle')) + '</div></div><div class="sd">' + descOf(id, d) + '</div><button data-act="sell" data-k="' + id + '" data-w="' + w + '">' + SF('t.sell', null, sellPrice(m, id)) + '</button></div>';
     });
-    return h + (n ? '</div>' : '<div class="dim">行囊和仓库里都没有可卖的东西</div>');
+    return h + (n ? '</div>' : '<div class="dim">' + S('t.nothingToSell') + '</div>');
   }
   _tabTal(m) {
-    let h = '<div class="sec">天赋 <span class="dim">每层三选一 · 银 ' + m.silver + '</span></div><div class="shop">';
+    let h = '<div class="sec">' + S('t.talTitle') + ' <span class="dim">' + SF('t.talNote', null, m.silver) + '</span></div><div class="shop">';
     TALENTS.forEach((row, tier) => {
       const cur = m.tal[tier], cost = TALENT_COST[tier];
-      h += '<div class="tier"><div class="tn">第' + ['一', '二', '三'][tier] + '层<i>' + (cur ? '已修习' : '修习 ¥' + cost) + '</i></div><div class="trow">';
-      for (const t of row) { const on = cur === t.id; h += '<button class="tal' + (on ? ' on' : '') + '" data-act="tal" data-k="' + t.id + '" data-t="' + tier + '"' + (!on && (cur || m.silver < cost) ? ' disabled' : '') + '><b>' + t.k + '</b>' + t.n + '<i>' + t.d + '</i></button>'; }
+      h += '<div class="tier"><div class="tn">' + SF('t.talTier', null, ['一', '二', '三'][tier]) + '<i>' + (cur ? S('t.talLearned') : SF('t.talLearn', null, cost)) + '</i></div><div class="trow">';
+      for (const t of row) { const on = cur === t.id; h += '<button class="tal' + (on ? ' on' : '') + '" data-act="tal" data-k="' + t.id + '" data-t="' + tier + '"' + (!on && (cur || m.silver < cost) ? ' disabled' : '') + '><b>' + S('talk.' + t.k, t.k) + '</b>' + S('tal.' + t.id, t.n) + '<i>' + S('tald.' + t.id, t.d) + '</i></button>'; }
       h += '</div></div>';
     });
     const any = m.tal.some((x) => x);
-    return h + '</div><div class="tip">修习后一直生效。洗点退六成银两。<br><button class="mini" data-act="respec"' + (any ? '' : ' disabled') + '>洗点（退 ¥' + Math.round((m.talSpent || 0) * 0.6) + '）</button></div>';
+    return h + '</div><div class="tip">' + S('t.respecNote') + '<br><button class="mini" data-act="respec"' + (any ? '' : ' disabled') + '>' + SF('t.respec', null, Math.round((m.talSpent || 0) * 0.6)) + '</button></div>';
   }
   _tabTent(m) {
-    let h = '<div class="sec">营帐 <span class="dim">银 ' + m.silver + '</span></div><div class="shop">';
+    let h = '<div class="sec">' + S('t.tentTitle') + ' <span class="dim">' + S('t.campSilver') + m.silver + '</span></div><div class="shop">';
     for (const u of UPG) {
       const lv = m.up[u.id], max = u.cost.length; let pips = '';
       for (let i = 0; i < max; i++) pips += i < lv ? '●' : '○';
-      h += '<div class="si"><div class="sn">' + u.n + '<div class="pips">' + pips + '</div></div><div class="sd">' + u.d + '</div>' + (lv < max ? '<button data-act="up" data-k="' + u.id + '"' + (m.silver < u.cost[lv] ? ' disabled' : '') + '>升级 ¥' + u.cost[lv] + '</button>' : '<span class="dim">已满</span>') + '</div>';
+      h += '<div class="si"><div class="sn">' + S('upg.' + u.id, u.n) + '<div class="pips">' + pips + '</div></div><div class="sd">' + S('upgd.' + u.id, u.d) + '</div>' + (lv < max ? '<button data-act="up" data-k="' + u.id + '"' + (m.silver < u.cost[lv] ? ' disabled' : '') + '>' + SF('t.upgrade', null, u.cost[lv]) + '</button>' : '<span class="dim">' + S('t.bldMax') + '</span>') + '</div>';
     }
     const gq = this.gfx, cur = gq.qAuto ? 'auto' : String(gq.q);
-    h += '</div><div class="sec">画质</div><div class="shop"><div class="si"><div class="sn">画质</div><div class="sd">当前：' + QUALITY[gq.q].name + '。自动会按帧率升降档；手动固定后不再自动切换。</div><div class="qrow">'
-      + [['auto', '自动'], ['0', '低'], ['1', '中'], ['2', '高']].map((k) => '<button data-act="q" data-k="' + k[0] + '"' + (cur === k[0] ? ' class="on"' : '') + '>' + k[1] + '</button>').join('') + '</div></div></div>';
+    h += '</div><div class="sec">' + S('t.quality') + '</div><div class="shop"><div class="si"><div class="sn">' + S('t.quality') + '</div><div class="sd">' + SF('t.qualityNote', null, QUALITY[gq.q].name) + '</div><div class="qrow">'
+      + [['auto', 't.qAuto'], ['0', 't.qLow'], ['1', 't.qMid'], ['2', 't.qHigh']].map((k) => '<button data-act="q" data-k="' + k[0] + '"' + (cur === k[0] ? ' class="on"' : '') + '>' + S(k[1]) + '</button>').join('') + '</div></div></div>';
     const nm = getMode();
-    h += '<div class="sec">刘海适配</div><div class="shop"><div class="si"><div class="sn">刘海适配</div><div class="sd">「满幅偏移」：画面按整屏铺满，刘海只压场景边缘，工具栏遮住的是场景外围，操作区始终落在安全区内（默认）。「整块避让」：渲染区整体避开刘海与工具栏，操作区绝不会被切，但画面小一圈。</div><div class="qrow">'
-      + [['full', '满幅偏移'], ['inset', '整块避让']].map((k) => '<button data-act="notch" data-k="' + k[0] + '"' + (nm === k[0] ? ' class="on"' : '') + '>' + k[1] + '</button>').join('') + '</div></div></div>';
-    return h + '<div class="sec">存档</div><div class="tip"><button class="mini danger" data-act="reset">清空存档重来</button></div>';
+    h += '<div class="sec">' + S('t.notch') + '</div><div class="shop"><div class="si"><div class="sn">' + S('t.notch') + '</div><div class="sd">' + S('t.notchNote') + '</div><div class="qrow">'
+      + [['full', 't.notchFull'], ['inset', 't.notchInset']].map((k) => '<button data-act="notch" data-k="' + k[0] + '"' + (nm === k[0] ? ' class="on"' : '') + '>' + S(k[1]) + '</button>').join('') + '</div></div></div>';
+    return h + '<div class="sec">' + S('t.saveTitle') + '</div><div class="tip"><button class="mini danger" data-act="reset">' + S('t.reset') + '</button></div>';
   }
   _act(act, d) {
     const g = this.game, m = g.meta, click = () => { this.on.click && this.on.click(); };
@@ -433,23 +454,23 @@ export class UI {
       case 'kit': g.campAct('kit', d.k); this.renderCamp(); break;
       case 'kitreset': {
         g.campAct('kit', ''); this.bribe = 0; this.diff = 'chuang';
-        g.campMsg = '已重置选择：行装「空手」· 不打点接应（60 秒后到）· 难度「闯」'; this.renderCamp(); click(); break;
+        g.campMsg = S('t.msgKitReset'); this.renderCamp(); click(); break;
       }
       case 'kitreco': {
         const r = recommendKit(g.meta);
-        if (!r.kit) g.campMsg = '还没解锁任何行装：先去「寨志」营造一处（望楼 / 火器房 / 暗渠 / 药庐）';
-        else if (g.campAct('kit', r.kit)) g.campMsg = '已换上推荐行装「' + kitName(r.kit) + '」：' + r.why;
-        else g.campMsg = '推荐的行装暂时选不上（解锁状态可能变了）';
+        if (!r.kit) g.campMsg = S('t.msgKitRecoNone');
+        else if (g.campAct('kit', r.kit)) g.campMsg = SF('t.msgKitRecoOk', null, kitName(r.kit), r.why);
+        else g.campMsg = S('t.msgKitRecoFail');
         this.renderCamp(); click(); break;
       }
       case 'bldreco': {
         const id = recommendBld(g.meta), B = id ? BLDS.find((x) => x.id === id) : null;
-        if (!B) g.campMsg = '眼下没有能营造的：先攒够银两 / 财货，或把对应志业做完';
-        else if (g.campAct('bld', id)) g.campMsg = '推荐营造：已把「' + B.n + '」' + (g.meta.bld[id] >= 2 ? '升到二阶' : '建到一阶');
-        else g.campMsg = '营造没成功（材料可能刚被用掉）';
+        if (!B) g.campMsg = S('t.msgBldRecoNone');
+        else if (g.campAct('bld', id)) g.campMsg = SF('t.msgBldRecoOk', null, S('bld.' + id, B.n), g.meta.bld[id] >= 2 ? S('t.bldUpTo2') : S('t.bldBuildTo1'));
+        else g.campMsg = S('t.msgBldRecoFail');
         this.renderCamp(); click(); break;
       }
-      case 'reset': if (window.confirm('清空存档？银两、仓库、升级都会没。')) { g.campAct('reset'); this.sel = null; this.renderCamp(); } break;
+      case 'reset': if (window.confirm(S('t.resetAsk'))) { g.campAct('reset'); this.sel = null; this.renderCamp(); } break;
       case 'note': saveState.dismissed = true; this.renderCamp(); break;
       case 'q': if (this.on.quality) this.on.quality(d.k); this.renderCamp(); click(); break;
       case 'notch': if (this.on.notch) this.on.notch(d.k); this.renderCamp(); click(); break;
@@ -459,7 +480,7 @@ export class UI {
       case 'abandon': {
         if (!this.abandonArmed) {   // 第一次点只是上膛：写明会丢什么，再点一次才真的弃刀
           this.abandonArmed = true;
-          $('pAbandon').textContent = '确认弃刀？'; $('pWarn').textContent = '再点一次确认：行囊 ' + g.bag.items.length + ' 件与身上装备全丢';
+          $('pAbandon').textContent = S('t.abandonConfirm'); $('pWarn').textContent = SF('t.abandonConfirm2', null, g.bag.items.length);
           click(); break;
         }
         this._disarm(); if (this.on.pause) this.on.pause(false); g.abandon(); break;
@@ -477,40 +498,40 @@ export class UI {
   // ---------------- 局内行囊 ----------------
   renderBag() {
     const g = this.game, b = g.bag, m = g.meta;
-    let s = '<div class="bpHead"><span>行囊 ' + b.used() + '/' + b.cap() + ' 格 · 本局估值 ¥' + g.stat.value + '</span><button data-act="bagclose">×</button></div>';
-    s += '<div class="eqRow" style="margin-bottom:10px">' + chip(m.equip.weapon) + chip(m.equip.armor) + (m.equip.charm[0] ? chip(m.equip.charm[0]) : empty('秘籍')) + (m.equip.charm[1] ? chip(m.equip.charm[1]) : empty('秘籍')) + '</div>';
+    let s = '<div class="bpHead"><span>' + SF('t.bagHead', null, b.used(), b.cap(), g.stat.value) + '</span><button data-act="bagclose">×</button></div>';
+    s += '<div class="eqRow" style="margin-bottom:10px">' + chip(m.equip.weapon) + chip(m.equip.armor) + (m.equip.charm[0] ? chip(m.equip.charm[0]) : empty(S('t.slotCharm'))) + (m.equip.charm[1] ? chip(m.equip.charm[1]) : empty(S('t.slotCharm'))) + '</div>';
     s += gridHTML(b, 'ritem', this.bagSel);
     const it = b.items[this.bagSel];
     if (it) {
       const d = ITEMS[it.id], i = this.bagSel;
-      s += '<div class="bpSel" style="--rc:' + rarC(d.r) + '"><div class="bn">' + d.n + '</div><div class="bd">' + descOf(d) + ' · 估值 ¥' + d.v + '</div><div class="ba">' + (d.c === 'use' ? '<button data-act="ruse" data-i="' + i + '">使用</button>' : '') + (isEq(d) ? '<button data-act="requip" data-i="' + i + '">装备</button>' : '') + '<button data-act="rdrop" data-i="' + i + '">丢弃</button></div></div>';
-    } else s += '<div class="bpTip">点物品：使用 / 装备 / 丢弃腾格子<br>局内不暂停，留意周围</div>';
+      s += '<div class="bpSel" style="--rc:' + rarC(d.r) + '"><div class="bn">' + itN(it.id, d) + '</div><div class="bd">' + descOf(it.id, d) + ' · ' + SF('t.val', null, d.v) + '</div><div class="ba">' + (d.c === 'use' ? '<button data-act="ruse" data-i="' + i + '">' + S('t.use') + '</button>' : '') + (isEq(d) ? '<button data-act="requip" data-i="' + i + '">' + S('t.equip') + '</button>' : '') + '<button data-act="rdrop" data-i="' + i + '">' + S('t.bagDrop') + '</button></div></div>';
+    } else s += '<div class="bpTip">' + S('t.bagTip') + '</div>';
     // 行囊满了：这处还剩的货可以跟选中的那件对换
     const near = g.near;
-    if (near && !near.done && near.left.length && g.state === 'raid') s += '<div class="bpSwap"><div class="dim">这处还剩 ' + near.left.length + ' 件：' + (it ? '点下面一件，换下选中的「' + d.n + '」' : '先点行囊里要换掉的那件') + '</div><div class="stash">' + near.left.map((id, j) => chip(id, 'data-act="rswap" data-i="' + j + '"')).join('') + '</div></div>';
+    if (near && !near.done && near.left.length && g.state === 'raid') s += '<div class="bpSwap"><div class="dim">' + SF('t.bagLeft', null, near.left.length) + (it ? SF('t.bagSwapTo', null, itN(it.id, ITEMS[it.id])) : S('t.bagSwapFirst')) + '</div><div class="stash">' + near.left.map((id, j) => chip(id, 'data-act="rswap" data-i="' + j + '"')).join('') + '</div></div>';
     $('bagPanel').innerHTML = s; this.bagDirty = false;
   }
 
   // ---------------- 结算 ----------------
   showResult(r) {
-    const t = r.out ? '全身而退' : (r.why === 'dawn' ? '天亮被围' : r.why === 'quit' ? '弃刀而逃' : '身死');
+    const t = r.out ? S('res.out') : (r.why === 'dawn' ? S('res.dawn') : r.why === 'quit' ? S('res.quit') : S('res.dead'));
     let h = '<div class="rs ' + (r.out ? 'win' : 'lose') + '"><div class="rt">' + t + '</div>';
-    // 第八批：潜行 / 强攻两套结算的评定与说明
+    // 第八批：潜行 / 强攻两套结算的评定与说明（内部 title 不动，显示层查表翻译）
     if (r.out && r.title) {
-      const desc = r.route === 'stealth' ? '潜行 · 财货全价，潜行红利 +15%' : r.route === 'assault' ? '强攻 · 财货折价 30%，杀敌缴获 +¥6/人' : '见机行事 · 财货原价结算';
-      h += '<div class="rroute ' + (r.route || '') + '">评定 <b>' + r.title + '</b> · ' + desc + '</div>';
+      const desc = r.route === 'stealth' ? S('routed.stealth') : r.route === 'assault' ? S('routed.assault') : S('routed.mixed');
+      h += '<div class="rroute ' + (r.route || '') + '">' + S('t.resRate') + '<b>' + S('route.' + r.route, r.title) + '</b> · ' + desc + '</div>';
     }
-    h += '<div class="rstat">估值 <b>¥' + r.value + '</b> · 斩敌 <b>' + r.kills + '</b> · 搜刮 <b>' + r.looted + '</b> 处 · 用时 <b>' + fmt(r.time) + '</b></div>';
+    h += '<div class="rstat">' + SF('t.resStat', null, r.value, r.kills, r.looted, fmt(r.time)) + '</div>';
     if (r.out) {
-      h += '<div class="rsub">行囊原样带回' + (r.usedToken ? ' · 寨主令已用掉' : '') + '</div><div class="rlist">' + r.got.map((id) => chip(id)).join('') + (r.got.length ? '' : '<span class="dim">这一趟空手而归</span>') + '</div>';
-      if (r.seized && r.seized.length) h += '<div class="rsub">被追兵截走 ' + r.seized.length + ' 件 / 估值 ¥' + r.seizedV + '：</div><div class="rlist">' + r.seized.map((id) => chip(id, '', 'lost')).join('') + '</div>';
-      if (r.bonus) h += '<div class="rsub">潜行红利 +¥' + r.bonus + '（已入账）</div>';
-      if (r.bounty) h += '<div class="rsub">杀敌缴获 +¥' + r.bounty + '（已入账）</div>';
+      h += '<div class="rsub">' + S('t.resKeep') + (r.usedToken ? S('t.resTokenUsed') : '') + '</div><div class="rlist">' + r.got.map((id) => chip(id)).join('') + (r.got.length ? '' : '<span class="dim">' + S('t.resEmpty') + '</span>') + '</div>';
+      if (r.seized && r.seized.length) h += '<div class="rsub">' + SF('t.resSeized', null, r.seized.length, r.seizedV) + '</div><div class="rlist">' + r.seized.map((id) => chip(id, '', 'lost')).join('') + '</div>';
+      if (r.bonus) h += '<div class="rsub">' + SF('t.resBonus', null, r.bonus) + '</div>';
+      if (r.bounty) h += '<div class="rsub">' + SF('t.resBounty', null, r.bounty) + '</div>';
     } else {
-      h += '<div class="rsub">遗失 ' + r.lost.length + ' 件，身上只剩柴刀布衣</div><div class="rlist">' + r.lost.map((id) => chip(id, '', 'lost')).join('') + (r.lost.length ? '' : '<span class="dim">还好行囊是空的</span>') + '</div>';
+      h += '<div class="rsub">' + SF('t.resLost', null, r.lost.length) + '</div><div class="rlist">' + r.lost.map((id) => chip(id, '', 'lost')).join('') + (r.lost.length ? '' : '<span class="dim">' + S('t.resLostEmpty') + '</span>') + '</div>';
     }
-    if (r.out && r.finale && ITEMS[r.finale]) h += '<div class="rfin">压轴「' + ITEMS[r.finale].n + '」：现在全部变卖，这一件多卖 25%</div>';
-    h += (r.out && r.got.some((id) => ITEMS[id].c === 'val') ? '<button data-act="rsell">全部变卖</button>' : '') + '<button data-act="camp">回营地</button></div>';
+    if (r.out && r.finale && ITEMS[r.finale]) h += '<div class="rfin">' + SF('t.resFinale', null, itN(r.finale, ITEMS[r.finale])) + '</div>';
+    h += (r.out && r.got.some((id) => ITEMS[id].c === 'val') ? '<button data-act="rsell">' + S('t.sellAllFinal') + '</button>' : '') + '<button data-act="camp">' + S('t.backCamp') + '</button></div>';
     $('result').innerHTML = h;
     show($('result'), true); show($('pad'), false); show($('bagPanel'), false); show($('stick'), false); this.bagOpen = false;
   }
@@ -586,8 +607,8 @@ export class UI {
     const bk = bu + '|' + g.stat.value + '|' + fl + '|' + (this._flTip > 0 ? this._flDrop : '');
     if (bk !== this._bagKey) {
       this._bagKey = bk; this._bu = bu; this._val = g.stat.value; this._fl = fl;
-      $('bagInfo').innerHTML = '行囊 <b>' + bu + '</b> 格<br>估值 <b>¥' + g.stat.value + '</b> · 火折 <b>' + fl + '</b>'   // 第六批：火折子（点火用）
-        + (this._flTip > 0 ? '<em class="fdelta">火折 ' + this._flDrop + '</em>' : '');
+      $('bagInfo').innerHTML = SF('t.hudBag', null, bu) + '<br>' + SF('t.hudVal', null, g.stat.value, fl)   // 第六批：火折子（点火用）
+        + (this._flTip > 0 ? '<em class="fdelta">' + SF('t.hudFlint', null, this._flDrop) + '</em>' : '');
       $('useN').textContent = fl;
     }
     // 第八批：警戒等级 + 撤离点开放后的追兵倒计时
@@ -601,7 +622,7 @@ export class UI {
     if (ak !== this._ak) {
       this._ak = ak; const el = $('alarm');
       if (ak === 'off') el.style.display = 'none';
-      else { el.style.display = 'block'; el.className = 'lv' + lv; el.innerHTML = '<i></i>警戒 ' + ['风平浪静', 'Ⅰ 起疑', 'Ⅱ 搜捕', 'Ⅲ 合围'][lv] + ax; }
+      else { el.style.display = 'block'; el.className = 'lv' + lv; el.innerHTML = '<i></i>' + S('t.alarm') + S('alarm.' + lv) + ax; }
     }
     const cd = h.dashCdMax > 0 ? Math.round(h.dashCd / h.dashCdMax * 50) / 50 : 0;
     if (cd !== this._cd) { this._cd = cd; $('bDash').style.setProperty('--cd', cd); }
@@ -609,7 +630,7 @@ export class UI {
     const qi = Math.round(h.qi);
     if (qi !== this._qi) {
       this._qi = qi; const full = qi >= 100;
-      $('qiBar').firstChild.style.width = qi + '%'; $('qiBar').classList.toggle('full', full); $('qiTxt').textContent = full ? '绝技就绪' : '';
+      $('qiBar').firstChild.style.width = qi + '%'; $('qiBar').classList.toggle('full', full); $('qiTxt').textContent = full ? S('t.qiReady') : '';
       $('bUlt').classList.toggle('ready', full);
     }
     const ch = h.state === 'charge' ? Math.round(Math.min(1, h.chargeT / CHARGE_FULL) * 50) / 50 : 0;
@@ -625,22 +646,22 @@ export class UI {
     const ns = (near ? near.kind + (near.lock ? 'L' : '') : '') + '|' + (pn ? pn.type + (pn.pushed ? 'P' : '') + (pn.state === 'stake' ? 'S' : '') : '') + '|' + (ph ? ph.n : -1) + (fire ? '' : '|N');
     if (ns !== this._ns) {
       this._ns = ns; $('bSearch').classList.toggle('on', !!near);
-      const T = this._touchUI(), u = T ? '点「用」' : '按 C ', nof = '没火折子（搜木箱 / 兵器架 / 宝箱可能摸得到）';
-      let t = near ? (T ? '点「搜」翻 ' : '按 E 翻 ') + CONT[near.kind].n : '';
+      const T = this._touchUI(), u = T ? S('t.useTouch') : S('t.useDesk') + ' ', nof = S('t.noFlint');
+      let t = near ? (T ? S('t.tapSearch') : S('t.pressSearch')) + ctN(near.kind, CONT[near.kind]) : '';
       if (pn) {
         // 第十批 C：没火折子时不再写「点火引敌」把人往空提示上带，直接写清缺火折 + 还能做什么
         let a = '';
-        if (pn.type === 'tree') a = '拿刀砍倒枯树：砸人、挡箭、挡视线';
+        if (pn.type === 'tree') a = S('t.cutTree');
         else if (pn.type === 'bamboo') {
-          if (pn.state === 'stand') a = (fire ? u + '点火引敌 · ' : nof + ' · ') + '轻砍成竹签阵 · 重击整丛放倒';
-          else if (pn.state === 'stake') a = fire ? u + '点火引敌' : nof;
-          else a = fire ? u + '点火（烧掉倒竹）' : nof;
-        } else if (pn.state === 'stand' && !pn.pushed) a = u + '推走当掩体';
-        else a = fire ? u + '点火（货会烧掉）' : nof;
+          if (pn.state === 'stand') a = (fire ? u + S('t.fireLure') : nof + ' · ') + S('t.lightStakes');
+          else if (pn.state === 'stake') a = fire ? u + S('t.fireLureOnly') : nof;
+          else a = fire ? u + S('t.fireBurn') : nof;
+        } else if (pn.state === 'stand' && !pn.pushed) a = u + S('t.pushAsCover');
+        else a = fire ? u + S('t.fireBurnGoods') : nof;
         t += (t ? ' · ' : '') + a;
       }
       // 第八批：出手前就把「会惊动几个人」写清楚（与地面预览圈、_lure 判定同一份数据）
-      if (pn && ph) t += ' · ' + (ph.n > 0 ? '会惊动 ' + ph.n + ' 人' : '不会惊动附近的人');
+      if (pn && ph) t += ' · ' + (ph.n > 0 ? SF('t.wakeN', null, ph.n) : S('t.wakeNone'));
       if (t && g.state === 'raid') this.hint(t, 2.5);
     }
     if (pn !== this._pu || fire !== this._fire) {
@@ -649,8 +670,8 @@ export class UI {
       $('bUse').classList.toggle('nofire', needFire && !fire);
     }
     let lab = '', pr = -1;
-    if (h.state === 'search' && h.search) { lab = '搜刮 ' + CONT[h.search.c.kind].n; pr = h.search.t / h.search.dur; }
-    else if (g.ex && g.exT > 0) { lab = '撤离中 · ' + g.ex.n + (g.exHot ? ' · 有人追，读条减半' : ''); pr = g.exT; }
+    if (h.state === 'search' && h.search) { lab = S('t.searchLabel') + ctN(h.search.c.kind, CONT[h.search.c.kind]); pr = h.search.t / h.search.dur; }
+    else if (g.ex && g.exT > 0) { lab = S('t.extractLabel') + S('ex.' + g.ex.id, g.ex.n) + (g.exHot ? S('t.chase') : ''); pr = g.exT; }
     if (pr >= 0) {
       if (this._pr === -2) show($('prog'), true);
       this._pr = -1;
@@ -734,8 +755,8 @@ export class UI {
       for (const x of g.world.extracts) {
         if (x === g.ex || k >= 3) continue;
         const lock = x.need ? !(g.bag.has('token') || (g.meta.bld && g.meta.bld.vault >= 2)) : !x.open, wait = !x.need && x.open && g.raidT < g.exOpenAt;
-        const st = lock ? (x.need ? ' ·需令' : ' ·今夜不开') : wait ? ' ·' + fmt(g.exOpenAt - g.raidT) + ' 后开' : '';
-        this._arrow(A[k++], x.x, x.z, x.n + ' ' + Math.round(Math.hypot(x.x - h.x, x.z - h.z)) + 'm' + st, 'arw' + (lock ? ' off' : wait ? ' wait' : ''));
+        const st = lock ? (x.need ? S('t.needToken') : S('t.notOpenTonight')) : wait ? SF('t.opensIn', null, fmt(g.exOpenAt - g.raidT)) : '';
+        this._arrow(A[k++], x.x, x.z, S('ex.' + x.id, x.n) + ' ' + Math.round(Math.hypot(x.x - h.x, x.z - h.z)) + 'm' + st, 'arw' + (lock ? ' off' : wait ? ' wait' : ''));
       }
       for (const e of g.enemies) { if (e.dead || !e.alert || n >= 5 || k >= A.length) continue; this._arrow(A[k++], e.x, e.z, null, 'arw en'); n++; }
     }

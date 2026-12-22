@@ -10,6 +10,7 @@ import { Net } from './net.js';
 import { genLayout } from './sim/layout.js';
 import { RIGHT, FWD } from './sim/iso.js';
 import { EK, ALARM_NAME } from './sim/combat.js';
+import { S, SF } from './theme/strings.js';
 import { loadMeta, saveMeta } from './sim/items.js';
 import { applyReward } from './sim/reward.js';
 
@@ -165,7 +166,7 @@ export class MP {
     const b = this.hud && this.hud.querySelector('#mpAcct');
     if (!b) return;
     const a = this.account;
-    b.textContent = a && a.logged ? ('账号：' + (a.user && a.user.name ? a.user.name : a.name)) : '账号：未登录 · 点此登录';
+    b.textContent = a && a.logged ? SF('t.mpAccount', null, a.user && a.user.name ? a.user.name : a.name) : S('t.mpAccountOff');
   }
 
   // 账号绑定：已连上房间之后才登录（或登出）时，把 token 通过现有连接补发给服务端，
@@ -273,11 +274,11 @@ export class MP {
       const bs = document.getElementById('bSearch'); if (bs) bs.classList.toggle('on', near);
       const bu = document.getElementById('bUlt'); if (bu) bu.classList.toggle('ready', (me.qi || 0) >= 100);
     }
-    const al = ALARM_NAME[s.al] || '风平浪静';
-    const ex = s.ex ? ('撤离点已开：' + s.ex) : ('撤离点 ' + Math.max(0, Math.ceil(60 - s.exT)) + ' 秒后开');
+    const al = S('alarm.' + s.al, ALARM_NAME[s.al]) || '风平浪静';
+    const ex = s.ex ? (S('t.mpExOpen') + '：' + s.ex) : (SF('t.mpExWait', null, Math.max(0, Math.ceil(60 - s.exT))));
     w.innerHTML = `<div class="row"><span class="dim">警戒</span><span>${al}</span></div>
 <div class="row"><span class="dim">撤离</span><span>${ex}</span></div>
-<div class="row"><span class="dim">附近</span><span>${near ? '可搜刮' : '—'}</span></div>`;
+<div class="row"><span class="dim">附近</span><span>${near ? S('t.mpSearchable') : '—'}</span></div>`;
     const p = this.hud.querySelector('#mpPlayers');
     if (p && this.heroes) {
       p.innerHTML = this.heroes.map((h) => `<div class="row"><span>${esc(h.name)}${h.id === this.me ? '（你）' : ''}</span><span>${Math.max(0, h.hp)}/${h.maxHp}${h.down ? ' 倒地' : ''}${h.out ? ' 已撤' : ''}</span></div>`).join('');
@@ -312,15 +313,15 @@ export class MP {
       case 'perfect': A.sfx('ready'); break;
       case 'dash': A.sfx('dash'); break;
       case 'ult': A.sfx('ult'); this.gfx.whiteFlash = 0.25; break;
-      case 'loot': A.sfx('pickup'); this.ui.float('搜到货', 0, 2.4, 0, 'loot r1'); break;
-      case 'alarm': this.ui.banner('警戒 ' + (ev.name || '')); A.sfx('drum'); break;
-      case 'exOpen': this.ui.banner('撤离点已开'); A.sfx('drum'); break;
-      case 'wave': this.ui.banner('追兵来了'); A.sfx('drum'); break;
-      case 'down': A.sfx('hurt'); this.ui.banner('队友倒地了'); break;
-      case 'die': A.sfx('dead'); this.ui.banner('你倒下了'); break;
-      case 'revive': A.sfx('pickup'); this.ui.banner('队友被扶起来了'); break;
-      case 'out': A.sfx('clear'); this.ui.banner('撤离成功'); break;
-      case 'over': A.sfx(ev.ok ? 'clear' : 'dead'); this.ui.banner(ev.ok ? '全员撤离' : '任务失败'); break;
+      case 'loot': A.sfx('pickup'); this.ui.float(S('t.mpLoot'), 0, 2.4, 0, 'loot r1'); break;
+      case 'alarm': { const lv = ALARM_NAME.indexOf(ev.name); this.ui.banner(S('t.alarm') + (lv >= 0 ? S('alarm.' + lv, ev.name) : (ev.name || ''))); A.sfx('drum'); break; }
+      case 'exOpen': this.ui.banner(S('t.mpExOpen')); A.sfx('drum'); break;
+      case 'wave': this.ui.banner(S('t.mpWave')); A.sfx('drum'); break;
+      case 'down': A.sfx('hurt'); this.ui.banner(S('t.mpDown')); break;
+      case 'die': A.sfx('dead'); this.ui.banner(S('t.mpYouDown')); break;
+      case 'revive': A.sfx('pickup'); this.ui.banner(S('t.mpRevive')); break;
+      case 'out': A.sfx('clear'); this.ui.banner(S('t.mpOutOk')); break;
+      case 'over': A.sfx(ev.ok ? 'clear' : 'dead'); this.ui.banner(ev.ok ? S('t.mpAllOut') : S('t.mpFail')); break;
       case 'paid': this._settle(ev.rows || []); break;
       default: break;
     }
