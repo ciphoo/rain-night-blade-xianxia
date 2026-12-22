@@ -77,11 +77,24 @@ export class UI {
     const p = $('pad').getBoundingClientRect();
     return p.width ? Math.max(base, p.left - 8) : base;
   }
-  /* 竖屏：触屏设备竖着拿没法玩（按键和摇杆区重叠、镜头拉成一条窄带），盖一层「请把手机横过来」并自动暂停 */
+  /* 竖屏：触屏设备竖着拿没法玩（按键和摇杆区重叠、镜头拉成一条窄带），盖一层「请把手机横过来」并自动暂停。
+     联机副本是服务端权威、房间里还有别人的角色：服务端没有暂停这回事（room-server 主循环照常 room.step），
+     冻住客户端也护不住自己（只是不再发意图，房间照跑，还会弹出单机的暂停框）。
+     所以联机下只盖遮罩 + 说明不会暂停，并把仍按住的摇杆 / 鼠标 / 方向键松开，别让角色顶着看不见的摇杆继续走。 */
   _orient() {
     const bad = this._touchUI() && VP.h > VP.w;
+    const mpOn = !!(this.mp && this.mp.started && this.mp.snap && this.mp.snap.st === 'raid');
     show($('rotate'), bad);
+    const sub = $('rotSub'); if (sub) sub.textContent = mpOn ? '联机副本不会暂停 · 横过来接着打' : '';
+    if (bad && mpOn) this._dropInput();
     if (bad && this.game && this.game.state === 'raid' && !this.paused && this.on.pause) this.on.pause(true);
+  }
+  /* 松开仍按住的摇杆 / 鼠标 / 方向键（竖屏遮罩挡住按键时调用） */
+  _dropInput() {
+    const I = this.input;
+    I.stick.on = false; I.stick.dx = I.stick.dy = 0; show($('stick'), false);
+    I.atk = false; I.mouse.down = false;
+    for (const k of Object.keys(I.keys)) I.keys[k] = false;
   }
   /* 可视视口变了（Safari 工具栏展开/收起、旋屏）：重判朝向，让按键避让重新采样 */
   relayout() { this._orient(); this._padT = 0; }
