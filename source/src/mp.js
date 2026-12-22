@@ -64,6 +64,13 @@ export class MP {
       const el = document.getElementById(id);
       if (el) el.classList.add('hide');
     }
+    // 账号面板在联机模式下换成「不遮 HUD」的贴底布局（单机标题页那套不受影响）
+    const acctBox = document.getElementById('acctBox');
+    if (acctBox) acctBox.classList.add('mp');
+    if (this.account) {
+      const prev = this.account.onchange;
+      this.account.onchange = () => { if (prev) prev(); this._acctHud(); };
+    }
     this._buildHud();
     this._bindKeys();
     this._boot();      // 放最后：_boot 里要刷 HUD，得等 HUD 建好
@@ -85,6 +92,7 @@ export class MP {
     if (acct) {
       if (acct.ready) { try { await Promise.race([acct.ready, new Promise((r) => setTimeout(r, 2500))]); } catch (e) { /* 连不上就当没登录 */ } }
       if (!this.name && acct.name) this.name = acct.name;
+      this._acctHud();
     }
     if (!base) base = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787/ws';
     this.base = base;
@@ -120,12 +128,15 @@ export class MP {
 #mpHud .p{margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)}
 #mpHud button{margin-top:8px;width:100%;padding:6px 8px;background:#2f6f5e;color:#fff;border:0;border-radius:6px;font-size:13px;cursor:pointer}
 #mpHud button:disabled{background:#4a4f4c;cursor:default}
+#mpHud button#mpAcct{background:rgba(232,201,138,.10);border:1px solid rgba(232,201,138,.45);color:#e8c98a;font-size:12px;letter-spacing:.06em}
+#mpHud button#mpAcct:hover{background:rgba(232,201,138,.18)}
 #mpToast{position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:9001;font:15px/1.4 system-ui,"PingFang SC",sans-serif;color:#f0e6d2;background:rgba(18,20,22,.8);padding:8px 16px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .25s}
 #mpToast.show{opacity:1}`;
     document.head.appendChild(st);
     const el = document.createElement('div');
     el.id = 'mpHud';
     el.innerHTML = `<div class="row"><span>联机副本</span><span id="mpSt" class="dim">连接中…</span></div>
+<button id="mpAcct">账号：未登录 · 点此登录</button>
 <div class="row"><span class="dim">房号</span><b id="mpRoom">${this.room}</b></div>
 <div class="row"><span class="dim">延迟</span><span id="mpPing">—</span></div>
 <div id="mpPlayers" class="p"></div>
@@ -139,6 +150,16 @@ export class MP {
     this.toast.id = 'mpToast';
     document.body.appendChild(this.toast);
     el.querySelector('#mpStart').onclick = () => { this.net.send({ t: 'start' }); this._say('已请求开局'); };
+    const ab = el.querySelector('#mpAcct');
+    if (ab) ab.onclick = () => { if (this.ui.acctOpen) this.ui.acctOpen(); };
+    this._acctHud();
+  }
+
+  _acctHud() {
+    const b = this.hud && this.hud.querySelector('#mpAcct');
+    if (!b) return;
+    const a = this.account;
+    b.textContent = a && a.logged ? ('账号：' + (a.user && a.user.name ? a.user.name : a.name)) : '账号：未登录 · 点此登录';
   }
 
   _say(t) {

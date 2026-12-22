@@ -138,6 +138,10 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 #acctBox .msg{min-height:15px;font-size:12px;color:#a8a090;line-height:1.6;text-align:center;letter-spacing:.04em}
 #acctBox .msg.err{color:#e08a7a}
 #acctBox .msg.ok{color:#8fc9a6}
+/* 联机模式：账号面板不遮联机 HUD —— 去掉全屏遮罩，靠屏幕下方居中；短屏收窄到 HUD 与虚拟按键之间的空档 */
+#acctBox.mp{align-items:flex-end;justify-content:center;background:transparent;pointer-events:none;padding:12px 12px calc(12px + var(--safe-b, env(safe-area-inset-bottom)));box-sizing:border-box}
+#acctBox.mp .abox{max-height:calc(100% - 24px);overflow-y:auto;pointer-events:auto;touch-action:pan-y}
+@media (max-height:480px){#acctBox.mp .abox{width:min(92vw,270px);padding:14px 16px;gap:7px}}
 
 @media (max-height:480px){#mini{width:100px;height:100px}#pause{right:calc(120px + var(--safe-r, env(safe-area-inset-right)))}#hint{bottom:calc(30vh + var(--safe-b, env(safe-area-inset-bottom)));font-size:13px;padding:6px 12px}#banner{font-size:clamp(24px,11vh,40px)}#title .sub{display:none}#title .tt{font-size:clamp(48px,20vh,80px)}#title .seal{margin-left:calc(clamp(48px,20vh,80px)*0.5 + 10px)}#title .tap{margin-top:14px}#title .keys{font-size:11px;bottom:calc(8px + var(--safe-b, env(safe-area-inset-bottom)))}.campHead{padding-top:calc(8px + var(--safe-t, env(safe-area-inset-top)))}.ct{font-size:21px}
   /* 第十批：短屏下「区域名」挪到开局标题下面，不再被标题压住（42% 高度落在三种手机横屏的标题下沿与提示框之间） */
