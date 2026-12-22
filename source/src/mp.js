@@ -60,7 +60,7 @@ export class MP {
     };
     this.net.onWelcome = (m) => { this.me = m.id; this.seed = m.seed; this._hud(); };
     this.net.onSnap = (s) => this._onSnap(s);
-    this.net.onEvent = (m) => this._onEvent(m);
+    this.net.onEvent = (m) => this._play(m);
 
     // 单机的标题 / 营帐界面在联机模式下让位
     for (const id of ['title', 'camp', 'result']) {
