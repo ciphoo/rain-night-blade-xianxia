@@ -341,6 +341,12 @@ ctN(kind, CONT[kind].n) / enN(...) // 容器名 / 敌人称呼
 | 线上 Content-Length | **10,922,593 字节** |
 | 差值 | **+6,528 字节** = 平台注入的统计脚本（已知正常差异） |
 | 逐字节比对 | ✅ **前 10,916,049 字节与本地完全一致**；差异只出现在 `</body>` 之前 —— 平台插入了 6,528 字节的 `<script data-minimax-analytics="minimax-website-analytics-v1">…</script>`；首尾 `</body>\r\n</html>` 两端一致，账目 10,916,065 + 6,528 = 10,922,593 分毫不差 |
+| 发布目录 | `publish-xianxia/` = `index.html`（10,916,065）+ `ws-endpoint.json`（298） |
+
+**`ws-endpoint.json` 是联机与账号的「发现文件」**（和武侠站同款约定）：
+`mp.js` 在地址栏没给 `?ws=` 时读它拿房服地址，`account.js` 读它拿账号 / 存档接口的基址。
+少了它，线上 `?mp` 会退到「同主机 8787」而连不上、账号面板也登不了。
+线上实测：`GET /ws-endpoint.json` → 200 / 298 字节 / UTF-8 正常。
 
 ### 7.4 逐字节核对方法与结果
 
