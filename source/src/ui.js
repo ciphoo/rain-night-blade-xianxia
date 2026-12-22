@@ -531,6 +531,9 @@ export class UI {
     const p = this._proj(x, y, z, this._p); if (!p.ok) return;
     const el = document.createElement('div'); el.className = 'fl ' + cls; el.textContent = text;
     el.style.left = p.x.toFixed(1) + 'px'; el.style.top = p.y.toFixed(1) + 'px';
+    /* 暗黑皮肤第五刀：战利品浮字按稀有度上色（--rc 同时驱动文字色与左侧描边） */
+    const rm = /r([0-3])\b/.exec(cls || '');
+    if (rm) el.style.setProperty('--rc', rarC(+rm[1]));
     $('floats').appendChild(el);
     // 第十批 A4：同一处同时冒出的浮字（例如受击 -N 与「回春」）自动往上错开，不再叠在一起
     let top = p.y;

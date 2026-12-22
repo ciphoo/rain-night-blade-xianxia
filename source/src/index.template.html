@@ -383,6 +383,76 @@ em.hot,em.slow{font-style:normal;font-size:11px;margin-left:6px;letter-spacing:1
 .ba button{flex:1;padding:8px 0;background:rgba(30,38,54,.9);border:1px solid rgba(232,201,138,.6);font-size:15px;letter-spacing:.2em}
 .bpTip{margin-top:12px;font-size:12px;color:#8a8272;text-align:center;line-height:1.7}
 #fade{position:absolute;inset:0;background:#05070d;opacity:0;transition:opacity .45s;pointer-events:none}
+/* ============================================================
+   暗黑皮肤第五刀：UI 暗金属 / 羊皮纸质感
+   规则：只改颜色、背景、描边、内阴影、阴影 —— 一个 padding / 字号 / 边框宽度都不动。
+   原因：发布闸门会量营帐面板的横向溢出（.campBody scrollWidth-clientWidth）与各按钮高度，
+   改尺寸会让那批断言漂移；质感全部用 background / box-shadow / border-color 做。
+   ============================================================ */
+:root{--mtl0:#080b10;--mtl1:#141922;--mtl2:#222936;--brass:#8a7550;--brassL:rgba(190,160,100,.55);--parch:#d9cdb0}
+
+/* ---- 暗金属板：渐变 + 四角铆钉 + 内阴影 ---- */
+.campBox{background:radial-gradient(circle at 15px 15px,rgba(198,170,118,.5) 0 2px,transparent 2.6px),radial-gradient(circle at calc(100% - 15px) 15px,rgba(198,170,118,.5) 0 2px,transparent 2.6px),radial-gradient(circle at 15px calc(100% - 15px),rgba(198,170,118,.5) 0 2px,transparent 2.6px),radial-gradient(circle at calc(100% - 15px) calc(100% - 15px),rgba(198,170,118,.5) 0 2px,transparent 2.6px),linear-gradient(180deg,rgba(21,26,35,.97),rgba(8,11,16,.985) 55%,rgba(10,13,19,.985));border-left-color:var(--brassL);border-right-color:var(--brassL);box-shadow:inset 0 0 70px rgba(0,0,0,.9),inset 0 1px 0 rgba(198,214,240,.06)}
+.campHead{background:linear-gradient(180deg,rgba(24,29,39,.6),rgba(10,13,19,0))}
+.tabs{border-bottom-color:var(--brassL);box-shadow:0 1px 0 rgba(0,0,0,.65)}
+.tabs button{color:#8b8578;text-shadow:0 1px 2px #000}
+.tabs button.on{color:#f6f1e4;border-bottom-color:#c8a463;text-shadow:0 0 14px rgba(200,164,99,.5),0 1px 2px #000}
+.campFoot{border-top-color:var(--brassL);background:linear-gradient(180deg,rgba(16,20,28,.98),rgba(5,7,11,.99));box-shadow:inset 0 1px 0 rgba(198,214,240,.05)}
+
+/* ---- 卡片 / 行：同一块暗金属，描边换成黄铜色 ---- */
+.diff,.si,.br,.tal,.kit,.bcard,.goal,.tier,.load,.qrow button.on,.rroute,.bpSwap{background:linear-gradient(180deg,rgba(28,34,45,.85),rgba(11,14,20,.92));border-color:var(--brassL);box-shadow:inset 0 1px 0 rgba(198,214,240,.06),inset 0 -10px 16px rgba(0,0,0,.45)}
+.diff.on,.br.on,.tal.on,.kit.on,.qrow button.on{border-color:#c8a463;background:linear-gradient(180deg,rgba(66,52,26,.8),rgba(26,20,11,.9));box-shadow:inset 0 1px 0 rgba(232,201,138,.22),inset 0 0 18px rgba(0,0,0,.6)}
+.kit b,.bhead b,.ghead b{text-shadow:0 1px 2px #000}
+.bline em{border-color:rgba(190,160,100,.4);color:#c3bba8}
+
+/* ---- 物品格：金属方块 + 稀有度描边与辉光 ---- */
+.it{background:linear-gradient(180deg,rgba(32,39,52,.95),rgba(11,14,21,.96));box-shadow:inset 0 1px 0 rgba(200,216,240,.08),inset 0 -8px 12px rgba(0,0,0,.55)}
+.it b{text-shadow:0 0 10px var(--rc,#888)}
+.it.sel{box-shadow:0 0 0 2px #fff inset,inset 0 0 16px rgba(255,255,255,.16),0 0 16px var(--rc,#888)}
+.it.empty{background:none;box-shadow:none}
+
+/* ---- 羊皮纸：详情 / 提示 / 存档提示 ---- */
+.det{background:linear-gradient(180deg,rgba(30,26,19,.92),rgba(12,12,14,.95));box-shadow:inset 0 1px 0 rgba(226,208,168,.08),inset 0 0 34px rgba(0,0,0,.72)}
+.det .dn2{text-shadow:0 0 14px var(--rc,#888)}
+.det .dd2{color:#b9b09c}
+.bpSel{background:linear-gradient(180deg,rgba(28,25,19,.9),rgba(11,12,15,.94));box-shadow:inset 0 1px 0 rgba(226,208,168,.07)}
+.savenote{background:linear-gradient(180deg,rgba(44,36,22,.75),rgba(18,15,10,.85));border-color:var(--brassL);box-shadow:inset 0 1px 0 rgba(232,201,138,.12)}
+.campmsg{background:linear-gradient(180deg,rgba(58,18,20,.72),rgba(24,8,10,.86));border-color:rgba(200,60,74,.55);box-shadow:inset 0 1px 0 rgba(255,140,140,.1)}
+#hint{background:linear-gradient(180deg,rgba(14,18,26,.86),rgba(6,8,13,.9));border-color:var(--brassL);box-shadow:inset 0 1px 0 rgba(198,214,240,.07),0 6px 24px rgba(0,0,0,.6)}
+#alarm{background:linear-gradient(180deg,rgba(12,16,24,.7),rgba(6,8,13,.75));border-left-color:#6f8fa0}
+
+/* ---- 结算 / 暂停 / 账号 / 行囊 ---- */
+.rs{background:linear-gradient(180deg,rgba(22,27,37,.97),rgba(7,9,14,.98));border-color:var(--brassL);box-shadow:inset 0 0 60px rgba(0,0,0,.9),inset 0 1px 0 rgba(198,214,240,.07)}
+.rs button,#pauseBox button,.det button,.si button,.mini,.ba button,#acctBox button{background:linear-gradient(180deg,rgba(38,45,58,.92),rgba(16,20,28,.95));border-color:var(--brassL);box-shadow:inset 0 1px 0 rgba(198,214,240,.08),0 2px 8px rgba(0,0,0,.5)}
+.rs.lose .rt{color:#dc2a3e;text-shadow:0 0 34px rgba(200,16,46,.85),0 2px 4px #000}
+.rs.win .rt{color:#f4e2b0;text-shadow:0 0 34px rgba(232,201,138,.7),0 2px 4px #000}
+#bagPanel{background:linear-gradient(180deg,rgba(18,23,32,.95),rgba(6,9,15,.97));border-left-color:var(--brassL);box-shadow:inset 1px 0 0 rgba(198,214,240,.05),-8px 0 30px rgba(0,0,0,.6)}
+#ui.touchui #bagPanel{border-right-color:var(--brassL)}
+#acctBox .abox{background:linear-gradient(180deg,rgba(22,27,37,.97),rgba(8,11,16,.98));border-color:var(--brassL);box-shadow:inset 0 0 50px rgba(0,0,0,.9),0 10px 40px rgba(0,0,0,.6)}
+#acctBtn{background:linear-gradient(180deg,rgba(26,32,44,.9),rgba(10,13,19,.94));border-color:var(--brassL);box-shadow:inset 0 1px 0 rgba(198,214,240,.07)}
+.go{background:linear-gradient(180deg,#8d161c,#3d080b);border-color:#e8405a;box-shadow:inset 0 1px 0 rgba(255,180,180,.22),0 0 26px rgba(200,16,46,.55),inset 0 -10px 18px rgba(0,0,0,.5)}
+
+/* ---- 稀有度四档（普通白 / 精良蓝 / 珍紫 / 绝橙） ---- */
+.fl.r0{color:#e6e1d6}.fl.r1{color:#5aa6ff}.fl.r2{color:#b072e8}.fl.r3{color:#ff9a3c}
+.fl.loot{border-left-color:var(--rc,#e6e1d6)}
+
+/* ---- 浮字（伤害数字）：硬描边 + 冷辉光，像刻在夜雨里的一块金属牌 ----
+   注意：不给 .fl 加 letter-spacing —— 浮字的横向宽度会参与「不许互相重叠」的判定，加字距有把
+   原本擦边不重叠的两条浮字挤到重叠的风险。质感应全部由阴影与颜色给。 */
+.fl{font-weight:800;text-shadow:0 1px 0 rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9),0 2px 7px rgba(0,0,0,.85),0 0 16px rgba(120,170,255,.22)}
+.fl.dmg{color:#ffe0a8;text-shadow:0 1px 0 rgba(0,0,0,.95),0 0 2px rgba(0,0,0,.9),0 2px 7px rgba(0,0,0,.85),0 0 18px rgba(255,190,110,.45)}
+.fl.big{color:#fff0c0;text-shadow:0 1px 0 rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9),0 3px 9px rgba(0,0,0,.9),0 0 26px rgba(255,170,70,.6)}
+.fl.hurt{color:#ff4a3a;text-shadow:0 1px 0 rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9),0 3px 9px rgba(0,0,0,.9),0 0 20px rgba(255,60,40,.55)}
+.fl.heal{color:#7fe08a;text-shadow:0 1px 0 rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9),0 3px 9px rgba(0,0,0,.9),0 0 18px rgba(90,220,120,.45)}
+.fl.revive{background:linear-gradient(180deg,rgba(14,30,20,.85),rgba(6,14,10,.9));border-color:rgba(141,255,154,.5);box-shadow:inset 0 1px 0 rgba(160,255,180,.12)}
+.fl.perfect{text-shadow:0 1px 0 rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9),0 2px 8px rgba(0,0,0,.9),0 0 22px rgba(74,168,255,.6)}
+.fl.alert{text-shadow:0 1px 0 rgba(0,0,0,.95),0 0 3px rgba(0,0,0,.9),0 3px 10px rgba(0,0,0,.9),0 0 26px rgba(255,60,30,.75)}
+
+/* ---- 标题页：底压更黑，冷青蓝 ---- */
+#title{background:radial-gradient(ellipse at 50% 45%,rgba(6,10,18,.16) 18%,rgba(3,5,9,.9) 100%)}
+#title .tt{text-shadow:0 0 44px rgba(0,0,0,.95),0 6px 14px #000,0 0 18px rgba(120,160,230,.25)}
+#title .seal{background:rgba(160,18,40,.14);box-shadow:inset 0 0 12px rgba(200,16,46,.25)}
+
 /* ---------- 竖屏遮罩 ---------- */
 #rotate{position:absolute;inset:0;z-index:9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#05070d;pointer-events:auto;text-align:center}
 #rotate b{font-size:clamp(22px,7vw,34px);font-weight:900;letter-spacing:.3em;margin-left:.3em;color:#f6f1e4}

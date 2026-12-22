@@ -125,17 +125,17 @@ export class MP {
   // ---------------- 界面 ----------------
   _buildHud() {
     const st = document.createElement('style');
-    st.textContent = `#mpHud{position:fixed;left:10px;top:10px;z-index:9000;pointer-events:none;font:13px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#e8e2d6;background:rgba(18,20,22,.72);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:10px 12px;min-width:190px;backdrop-filter:blur(4px)}
+    st.textContent = `#mpHud{position:fixed;left:10px;top:10px;z-index:9000;pointer-events:none;font:13px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#e8e2d6;background:linear-gradient(180deg,rgba(24,29,39,.9),rgba(8,11,16,.94));border:1px solid rgba(190,160,100,.5);border-radius:8px;padding:10px 12px;min-width:190px;backdrop-filter:blur(4px);box-shadow:inset 0 1px 0 rgba(198,214,240,.07),inset 0 0 30px rgba(0,0,0,.75),0 6px 22px rgba(0,0,0,.55)}
 #mpHud b{color:#9fd8c0;font-weight:600}
 #mpHud .row{display:flex;justify-content:space-between;gap:14px}
 #mpHud .dim{color:#9a948a}
 #mpHud .err{color:#ff9d8a}
 #mpHud .ok{color:#8fe0b0}
-#mpHud .p{margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)}
-#mpHud button{margin-top:8px;width:100%;padding:6px 8px;background:#2f6f5e;color:#fff;border:0;border-radius:6px;font-size:13px;cursor:pointer;pointer-events:auto}
-#mpHud button:disabled{background:#4a4f4c;cursor:default}
-#mpHud button#mpAcct{background:rgba(232,201,138,.10);border:1px solid rgba(232,201,138,.45);color:#e8c98a;font-size:12px;letter-spacing:.06em}
-#mpHud button#mpAcct:hover{background:rgba(232,201,138,.18)}
+#mpHud .p{margin-top:4px;padding-top:4px;border-top:1px solid rgba(190,160,100,.28)}
+#mpHud button{margin-top:8px;width:100%;padding:6px 8px;background:linear-gradient(180deg,rgba(38,45,58,.95),rgba(16,20,28,.96));color:#f0e8d4;border:0;border-radius:6px;font-size:13px;cursor:pointer;pointer-events:auto;box-shadow:inset 0 0 0 1px rgba(190,160,100,.45),inset 0 1px 0 rgba(198,214,240,.08)}
+#mpHud button:disabled{background:#33383a;color:#7d8280;cursor:default;box-shadow:none}
+#mpHud button#mpAcct{background:rgba(232,201,138,.08);box-shadow:inset 0 0 0 1px rgba(232,201,138,.45);color:#e8c98a;font-size:12px;letter-spacing:.06em}
+#mpHud button#mpAcct:hover{background:rgba(232,201,138,.16)}
 #mpToast{position:fixed;left:50%;top:14%;transform:translateX(-50%);z-index:9001;font:15px/1.4 system-ui,"PingFang SC",sans-serif;color:#f0e6d2;background:rgba(18,20,22,.8);padding:8px 16px;border-radius:6px;pointer-events:none;opacity:0;transition:opacity .25s}
 #mpToast.show{opacity:1}`;
     document.head.appendChild(st);
