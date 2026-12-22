@@ -8,6 +8,12 @@ import { sync, CANVAS } from './vp.js';
 
 const _lv = new THREE.Vector3(), _fw = new THREE.Vector3();
 
+/* 暗黑皮肤第一刀（色调映射）：曝光常量。
+   后期链末端 post.js 的 FinalShader 用的是与 three.js ACESFilmicToneMapping 等价的
+   完整 RRT+ODT 拟合曲线（内部按 three.js 约定乘 exposure/0.6），
+   这里的值既是 renderer.toneMappingExposure，也是喂给后期链的 uExposure —— 单一来源。 */
+export const EXPOSURE = 1.0;
+
 /* 画质档位：帧时间过长会自动降档 */
 export const QUALITY = [
   { key: 'low', name: '流畅', pr: 1.0, refl: 0, shadow: 0, rain: 1400, msaa: 0, ao: 0, rays: 0, dof: 0 },
@@ -291,6 +297,10 @@ export class Billboards {
 }
 
 /* ---------------- 点光源池：只给离主角最近的几个光源分配真实灯光 ---------------- */
+/* 暗黑皮肤第二刀：暖色点光（火把 / 灯笼 / 箱火 / 掉落物）收敛成「稀缺点缀」——
+   强度降到七成、光照半径缩到八成，画面里只留火源附近的一小圈暖光，其余交给冷色月光。
+   只作用于常驻灯（life = 0）；打击火花、爆炸这类一次性闪光（life > 0）保持原样，别把战斗反馈也压暗。 */
+const WARM_K = 0.7, WARM_D = 0.8;
 export class LightPool {
   constructor(scene, n) {
     this.lights = [];
@@ -311,7 +321,12 @@ export class LightPool {
     for (let i = 0; i < this.lights.length; i++) {
       const l = this.lights[i], s = this.src[i];
       if (!s) { l.intensity = 0; continue; }
-      l.position.set(s.x, s.y, s.z); l.color.set(s.color); l.intensity = s.intensity * s.k; l.distance = s.dist;
+      l.position.set(s.x, s.y, s.z); l.color.set(s.color);
+      /* 暖色常驻灯收敛成点缀 */
+      const c = typeof s.color === 'number' ? s.color : s.color.getHex();
+      const warm = s.max === 0 && ((c >> 16) & 255) > (c & 255);
+      l.intensity = s.intensity * s.k * (warm ? WARM_K : 1);
+      l.distance = s.dist * (warm ? WARM_D : 1);
     }
   }
 }
@@ -327,19 +342,27 @@ const SanitizeShader = {
 export class Gfx {
   constructor(canvas) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
-    r.toneMapping = THREE.NoToneMapping;
+    /* 暗黑皮肤第一刀：色调映射换成 ACES 胶片曲线，曝光压低一档。
+       场景先渲进 HDR 目标（泛光必须在 HDR 空间做），所以真正落地的曲线是后期链末端 post.js 的
+       FinalShader（与 three.js ACESFilmicToneMapping 等价）；这里同步声明成 ACES，
+       曝光值由 toneMappingExposure 统一喂给后期链，避免两处各写一个数字。 */
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = EXPOSURE;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false;
     this.scene = new THREE.Scene();
     this.fogColor = new THREE.Color(0x0a1520);
     this.scene.fog = new THREE.FogExp2(this.fogColor, 0.0065);
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.3, 700);
     this.camera.layers.enable(1);
-    this.hemi = new THREE.HemisphereLight(0x4a6a8c, 0x0a0e12, 0.55); this.scene.add(this.hemi);
-    this.moon = new THREE.DirectionalLight(0x9fc0ff, 1.5); this.moon.castShadow = true;
+    /* 暗黑皮肤第二刀（光分层）：天光压到近黑的冷青蓝、地面反射色更暗、强度砍到原来的一半；
+       月光（冷蓝主光）和补光（冷色填充）保留，但补光大幅收窄 —— 补光太亮会把画面拍平，
+       没了明暗对比就没有暗黑感。各幕的天光强度由 world.js 的 ENVS 覆盖（E.hemi）。 */
+    this.hemi = new THREE.HemisphereLight(0x2b4a63, 0x05070c, 0.26); this.scene.add(this.hemi);
+    this.moon = new THREE.DirectionalLight(0x9fc0ff, 1.42); this.moon.castShadow = true;
     this.moon.shadow.mapSize.set(2048, 2048); this.moon.shadow.bias = -0.0006; this.moon.shadow.normalBias = 0.03;
     const sc = this.moon.shadow.camera; sc.left = -20; sc.right = 20; sc.top = 20; sc.bottom = -20; sc.near = 1; sc.far = 90;
     this.scene.add(this.moon); this.scene.add(this.moon.target);
-    this.fill = new THREE.DirectionalLight(0x7f9cc4, 0.55); this.scene.add(this.fill); this.scene.add(this.fill.target);
+    this.fill = new THREE.DirectionalLight(0x5f7ea6, 0.22); this.scene.add(this.fill); this.scene.add(this.fill.target);
     this.ground = new Ground(260); this.scene.add(this.ground.mesh);
     this.sky = new Sky(); this.scene.add(this.sky.mesh);
     this.rain = new Rain(7000); this.scene.add(this.rain.mesh);
@@ -373,6 +396,8 @@ export class Gfx {
     const prev = this.final;
     this.final = new ShaderPass(FinalShader);
     if (prev) for (const k of ['uSlow', 'uHurt', 'uFlash', 'uRadial', 'uImpact', 'uFade']) this.final.uniforms[k].value = prev.uniforms[k].value;
+    /* 曝光单一来源：renderer.toneMappingExposure → 后期链的 uExposure（切档重建后期链时也要跟上） */
+    this.final.uniforms.uExposure.value = r.toneMappingExposure;
     c.addPass(this.final);
     this.applyQuality();
   }
@@ -470,4 +495,4 @@ export class Gfx {
     if (this.qAuto && dt > 0) this._autoQuality(dt);
   }
 }
-Gfx.prototype.moonBase = 1.5;
+Gfx.prototype.moonBase = 1.42;

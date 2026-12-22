@@ -21,17 +21,23 @@ const PAD_KEYS = ['bBag', 'bHeal', 'bSearch', 'bDash', 'bUlt', 'bUse', 'bAtk']; 
 const descOf = (d) => d.d || '来历不明';   // 没有文案的物品（老物品 / 坏档里混进来的）不再显示字面量 undefined
 const kitName = (k) => { const K = KITS.find((x) => x.id === k); return K ? K.n : '空手'; };   // 第十批：行装名字（推荐 / 重置提示用）
 
+/* 暗黑皮肤第五刀（UI 稀有度色）：普通=白 / 精良=蓝 / 珍=紫 / 绝=橙。
+   sim/items.js 里的 RAR 是游戏逻辑口径（不许改），这里在表现层另开一份暗黑调色板，
+   只影响 UI 上物品的描边 / 文字 / 底色，不动任何数值与判定。 */
+const RARC = ['#e6e1d6', '#5aa6ff', '#b072e8', '#ff9a3c'];
+const rarC = (r) => RARC[r] || RARC[0];
+
 function chip(id, attrs, cls) {
   const d = ITEMS[id];
   if (!d) return '<div class="it empty"><b>?</b><i>未知</i></div>';   // 存档里混进不认识的 id 时占个位，不让整页崩掉
-  return '<button class="it r' + d.r + (cls ? ' ' + cls : '') + '"' + (attrs ? ' ' + attrs : '') + ' style="--rc:' + RAR[d.r].c + '"><b>' + d.g + '</b><i>' + d.n + '</i></button>';
+  return '<button class="it r' + d.r + (cls ? ' ' + cls : '') + '"' + (attrs ? ' ' + attrs : '') + ' style="--rc:' + rarC(d.r) + '"><b>' + d.g + '</b><i>' + d.n + '</i></button>';
 }
 function empty(t) { return '<div class="it empty"><b>空</b><i>' + t + '</i></div>'; }
 function gridHTML(bag, act, sel, w) {
   let h = '<div class="grid" style="padding-bottom:' + (bag.rows / bag.cols * 100) + '%">';
   bag.items.forEach((it, i) => {
     const d = ITEMS[it.id]; if (!d) return;
-    h += '<button class="it r' + d.r + (sel === i ? ' sel' : '') + '" data-act="' + act + '" data-i="' + i + '"' + (w ? ' data-w="' + w + '"' : '') + ' style="--rc:' + RAR[d.r].c + ';left:' + (it.x / bag.cols * 100) + '%;top:' + (it.y / bag.rows * 100) + '%;width:' + (it.w / bag.cols * 100) + '%;height:' + (it.h / bag.rows * 100) + '%"><b>' + d.g + '</b><i>' + d.n + '</i></button>';
+    h += '<button class="it r' + d.r + (sel === i ? ' sel' : '') + '" data-act="' + act + '" data-i="' + i + '"' + (w ? ' data-w="' + w + '"' : '') + ' style="--rc:' + rarC(d.r) + ';left:' + (it.x / bag.cols * 100) + '%;top:' + (it.y / bag.rows * 100) + '%;width:' + (it.w / bag.cols * 100) + '%;height:' + (it.h / bag.rows * 100) + '%"><b>' + d.g + '</b><i>' + d.n + '</i></button>';
   });
   return h + '</div>';
 }
@@ -356,7 +362,7 @@ export class UI {
       if (from === 'bag') btns += '<button data-act="move" data-k="' + id + '" data-w="bag" data-t="stash">存入</button>';
       btns += '<button data-act="sell" data-k="' + id + '" data-w="' + from + '">卖 ¥' + sellPrice(m, id) + '</button>';
     }
-    return '<div class="det" style="--rc:' + RAR[d.r].c + '"><div class="dn2">' + d.n + '</div><div class="dd2">' + descOf(d) + ' · 估值 ¥' + d.v + '</div>' + btns + '</div>';
+    return '<div class="det" style="--rc:' + rarC(d.r) + '"><div class="dn2">' + d.n + '</div><div class="dd2">' + descOf(d) + ' · 估值 ¥' + d.v + '</div>' + btns + '</div>';
   }
   _tabTrade(m) {
     const mk = marketOf(m), tag = (id) => (mk.hot.indexOf(id) >= 0 ? '<em class="hot">紧俏 ×1.35</em>' : mk.slow.indexOf(id) >= 0 ? '<em class="slow">滞销 ×0.75</em>' : '');
@@ -477,7 +483,7 @@ export class UI {
     const it = b.items[this.bagSel];
     if (it) {
       const d = ITEMS[it.id], i = this.bagSel;
-      s += '<div class="bpSel" style="--rc:' + RAR[d.r].c + '"><div class="bn">' + d.n + '</div><div class="bd">' + descOf(d) + ' · 估值 ¥' + d.v + '</div><div class="ba">' + (d.c === 'use' ? '<button data-act="ruse" data-i="' + i + '">使用</button>' : '') + (isEq(d) ? '<button data-act="requip" data-i="' + i + '">装备</button>' : '') + '<button data-act="rdrop" data-i="' + i + '">丢弃</button></div></div>';
+      s += '<div class="bpSel" style="--rc:' + rarC(d.r) + '"><div class="bn">' + d.n + '</div><div class="bd">' + descOf(d) + ' · 估值 ¥' + d.v + '</div><div class="ba">' + (d.c === 'use' ? '<button data-act="ruse" data-i="' + i + '">使用</button>' : '') + (isEq(d) ? '<button data-act="requip" data-i="' + i + '">装备</button>' : '') + '<button data-act="rdrop" data-i="' + i + '">丢弃</button></div></div>';
     } else s += '<div class="bpTip">点物品：使用 / 装备 / 丢弃腾格子<br>局内不暂停，留意周围</div>';
     // 行囊满了：这处还剩的货可以跟选中的那件对换
     const near = g.near;

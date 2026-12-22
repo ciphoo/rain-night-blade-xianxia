@@ -101,15 +101,25 @@ export const CompositeShader = {
 export const FinalShader = {
   uniforms: {
     tDiffuse: { value: null }, uTime: { value: 0 }, uVig: { value: 1 }, uGrain: { value: 0.028 }, uCA: { value: 0.5 },
-    uSlow: { value: 0 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uRadial: { value: 0 }, uExposure: { value: 1.15 },
-    uImpact: { value: 0 }, uSat: { value: 1 }, uCon: { value: 1 }, uTint: { value: new THREE.Vector3(0, 0, 0) }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uFade: { value: 0 }
+    uSlow: { value: 0 }, uHurt: { value: 0 }, uFlash: { value: 0 }, uRadial: { value: 0 }, uExposure: { value: 1.0 },
+    uImpact: { value: 0 }, uSat: { value: 1 }, uCon: { value: 1 }, uTint: { value: new THREE.Vector3(0, 0, 0) }, uGain: { value: new THREE.Vector3(1, 1, 1) }, uFade: { value: 0 },
+    uBlack: { value: 0.012 }   /* 黑场：显示域里最暗的一截压成纯黑，暗部真的黑下去 */
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime, uVig, uGrain, uCA, uSlow, uHurt, uFlash, uRadial, uExposure, uImpact, uSat, uCon, uFade;
+    uniform sampler2D tDiffuse; uniform float uTime, uVig, uGrain, uCA, uSlow, uHurt, uFlash, uRadial, uExposure, uImpact, uSat, uCon, uFade, uBlack;
     uniform vec3 uTint, uGain; varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
-    vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }
+    /* ACES 胶片曲线（与 three.js ACESFilmicToneMapping 等价：RRT+ODT 拟合 + ACEScg 输入输出矩阵）
+       放在泛光之后做，泛光仍在 HDR 空间里跑；比原来的 Narkowicz 简化式多了高光去饱和与更硬的趾部。 */
+    const mat3 ACESIn = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+    const mat3 ACESOut = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+    vec3 rrt(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
+    vec3 aces(vec3 c, float e){
+      c *= e / 0.6;                       /* three.js 的曝光约定 */
+      c = ACESIn * c; c = rrt(c); c = ACESOut * c;
+      return clamp(c, 0.0, 1.0);
+    }
     void main(){
       vec2 uv = vUv, d = uv - 0.5; float r2 = dot(d,d);
       vec3 col;
@@ -123,10 +133,12 @@ export const FinalShader = {
       }
       float l = dot(col, vec3(0.2126,0.7152,0.0722));
       col = mix(col, mix(vec3(l), col, 0.3)*vec3(0.78,0.95,1.22), uSlow);
-      col *= uExposure;
-      col = mix(col, col*vec3(0.88,0.98,1.12), 1.0 - smoothstep(0.0, 0.22, l));
-      col = pow(aces(col), vec3(1.0/2.2));
+      col = mix(col, col*vec3(0.88,0.98,1.12), 1.0 - smoothstep(0.0, 0.22, l));   /* 暗部压冷：底色走冷青蓝 */
+      col = aces(col, uExposure);                                               /* 胶片曲线：暗部黑下去、亮部电影级滚降 */
+      col = pow(col, vec3(1.0/2.2));
+      col = max(col - uBlack, vec3(0.0)) / max(1.0 - uBlack, 0.001);              /* 黑场：压掉最暗的一截 */
       float lg = dot(col, vec3(0.2126,0.7152,0.0722));
+      col += vec3(0.003,0.005,0.010) * (1.0 - smoothstep(0.0, 0.12, lg));       /* 冷黑不是死黑：最深处留一点冷青 */
       col = mix(vec3(lg), col, uSat);
       col = (col - 0.5) * uCon + 0.5;
       col += uTint * (1.0 - smoothstep(0.0, 0.5, lg));

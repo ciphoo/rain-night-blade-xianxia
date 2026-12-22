@@ -38,6 +38,12 @@ export class Builder {
   build(mat, shadow) { const mesh = new THREE.Mesh(mergeGeometries(this.g, false), mat); mesh.castShadow = shadow !== false; mesh.receiveShadow = true; return mesh; }
 }
 
+/* 暗黑皮肤第三刀（植被去饱和）：摇曳植被统一把饱和度压到四成、再往冷青偏一点，
+   高饱和的青绿（0x6f9a52 / 0x3f7a34 之类）压成墨绿 / 青灰 —— 画面里只剩火光附近允许有饱和度。 */
+const DESAT_GLSL = `float dlum = dot(diffuseColor.rgb, vec3(0.2126,0.7152,0.0722));
+diffuseColor.rgb = mix(vec3(dlum), diffuseColor.rgb, 0.40);
+diffuseColor.rgb *= vec3(0.90,1.0,0.95);`;
+
 function sway(mat, uTime, amp, bands) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
@@ -57,9 +63,9 @@ function sway(mat, uTime, amp, bands) {
         gl_Position = projectionMatrix * mvPosition;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vH;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (bands ? 'float band = smoothstep(0.40, 0.5, abs(fract(vH*1.15)-0.5)); diffuseColor.rgb *= 1.0-0.5*band;\n' : ''))
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + DESAT_GLSL + (bands ? 'float band = smoothstep(0.40, 0.5, abs(fract(vH*1.15)-0.5)); diffuseColor.rgb *= 1.0-0.5*band;\n' : ''))
       .replace('#include <color_fragment>', '#include <color_fragment>\nfloat cd = length(vViewPosition);\nif (cd < 3.4) { float th = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233)))*43758.5453); if (th > (cd - 0.8) / 2.6) discard; }')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5);\ntotalEmissiveRadiance += vec3(0.09, 0.15, 0.21) * rimF * smoothstep(0.3, 6.0, vH);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5);\ntotalEmissiveRadiance += vec3(0.07, 0.12, 0.18) * rimF * smoothstep(0.3, 6.0, vH);');
   };
   return mat;
 }
@@ -103,11 +109,13 @@ class Decals {
 }
 
 export const ENVS = [
-  { name: '竹林夜雨', fog: 0x08140f, fogD: 0.030, tint: [0.075, 0.105, 0.085], top: 0x020608, hor: 0x0b1a18, moon: 1.5, hemi: 0.5, stream: [0, 0, 0], grade: [1.0, 1.05, [-0.004, 0.006, 0.012], [1.0, 1.0, 1.02]] },
-  { name: '荒村野店', fog: 0x0a1118, fogD: 0.030, tint: [0.095, 0.095, 0.09], top: 0x03060b, hor: 0x101a26, moon: 1.3, hemi: 0.5, stream: [0, 0, 0], grade: [0.96, 1.05, [0.0, 0.003, 0.008], [1.03, 1.0, 0.97]] },
-  { name: '断桥残灯', fog: 0x081220, fogD: 0.032, tint: [0.07, 0.09, 0.11], top: 0x02050a, hor: 0x0c1a2c, moon: 1.6, hemi: 0.5, stream: [-22, -16, 1], grade: [0.94, 1.06, [-0.004, 0.004, 0.016], [1.0, 1.0, 1.04]] },
-  { name: '山门石阶', fog: 0x0b0e13, fogD: 0.030, tint: [0.10, 0.10, 0.105], top: 0x030508, hor: 0x121820, moon: 1.4, hemi: 0.5, stream: [0, 0, 0], grade: [0.9, 1.08, [0.0, 0.002, 0.008], [1.02, 1.0, 0.98]] },
-  { name: '黑风寨前', fog: 0x130b0a, fogD: 0.031, tint: [0.11, 0.08, 0.07], top: 0x060303, hor: 0x1e0f0c, moon: 1.1, hemi: 0.45, stream: [0, 0, 0], grade: [1.02, 1.08, [0.012, 0.0, -0.004], [1.06, 0.98, 0.94]] }
+  /* 暗黑皮肤第二刀：天光（hemi）压到原来的六成，月光只小幅收；调色（grade）降饱和、提对比 —— 底色压成冷青蓝。
+     竹林夜雨：竹林最绿，所以去饱和最狠（sat 0.82），火光点留在灯笼上。 */
+  { name: '竹林夜雨', fog: 0x08140f, fogD: 0.030, tint: [0.075, 0.105, 0.085], top: 0x020608, hor: 0x0b1a18, moon: 1.42, hemi: 0.3, stream: [0, 0, 0], grade: [0.82, 1.1, [-0.004, 0.006, 0.012], [1.0, 1.0, 1.02]] },
+  { name: '荒村野店', fog: 0x0a1118, fogD: 0.030, tint: [0.095, 0.095, 0.09], top: 0x03060b, hor: 0x101a26, moon: 1.24, hemi: 0.28, stream: [0, 0, 0], grade: [0.8, 1.1, [0.0, 0.003, 0.008], [1.03, 1.0, 0.97]] },
+  { name: '断桥残灯', fog: 0x081220, fogD: 0.032, tint: [0.07, 0.09, 0.11], top: 0x02050a, hor: 0x0c1a2c, moon: 1.5, hemi: 0.3, stream: [-22, -16, 1], grade: [0.78, 1.11, [-0.004, 0.004, 0.016], [1.0, 1.0, 1.04]] },
+  { name: '山门石阶', fog: 0x0b0e13, fogD: 0.030, tint: [0.10, 0.10, 0.105], top: 0x030508, hor: 0x121820, moon: 1.34, hemi: 0.28, stream: [0, 0, 0], grade: [0.76, 1.12, [0.0, 0.002, 0.008], [1.02, 1.0, 0.98]] },
+  { name: '黑风寨前', fog: 0x130b0a, fogD: 0.031, tint: [0.11, 0.08, 0.07], top: 0x060303, hor: 0x1e0f0c, moon: 1.05, hemi: 0.26, stream: [0, 0, 0], grade: [0.88, 1.09, [0.012, 0.0, -0.004], [1.06, 0.98, 0.94]] }
 ];
 
 export class World {
@@ -116,8 +124,10 @@ export class World {
     this.uTime = gfx.ground.u.uTime;
     this.matStatic = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.0 });
     this.matGlow = new THREE.MeshBasicMaterial({ vertexColors: true });
-    this.matBamboo = sway(new THREE.MeshStandardMaterial({ color: 0x1f4429, roughness: 0.55 }), this.uTime, 1.0, true);
-    this.matLeaf = sway(new THREE.MeshStandardMaterial({ color: 0x2a5a33, roughness: 0.7, side: THREE.DoubleSide }), this.uTime, 1.25, false);
+    /* 暗黑皮肤第三刀：竹子 / 竹叶的基色本身就换成墨绿、青灰（高饱和青绿压掉），
+       再叠加 sway() 里的去饱和 —— 竹林是画面里最大块的绿色，不压住就永远是「低多边形夜雨 demo」。 */
+    this.matBamboo = sway(new THREE.MeshStandardMaterial({ color: 0x1c2a26, roughness: 0.62 }), this.uTime, 1.0, true);
+    this.matLeaf = sway(new THREE.MeshStandardMaterial({ color: 0x2b3a30, roughness: 0.78, side: THREE.DoubleSide }), this.uTime, 1.25, false);
     this.decals = new Decals(48); gfx.scene.add(this.decals.mesh);
     this.lamps = []; this.flames = []; this.flags = [];
     const sg = new THREE.CylinderGeometry(1, 1.2, 1, 6, 1, true); sg.translate(0, 0.5, 0);
@@ -221,7 +231,9 @@ export class World {
     if (!g.scene.environment) {
       const pm = new THREE.PMREMGenerator(g.renderer), es = new THREE.Scene();
       es.add(new THREE.Mesh(g.sky.mesh.geometry, g.sky.mesh.material));
-      g.scene.environment = pm.fromScene(es, 0, 1, 500).texture; g.scene.environmentIntensity = 0.5;
+      /* 暗黑皮肤第二刀：天空环境光（IBL）从 0.5 压到 0.2 —— 环境光是无方向的一层灰雾，
+         留着它画面就「灰蒙蒙」不黑；冷色轮廓光和暖色火光反而更跳。 */
+      g.scene.environment = pm.fromScene(es, 0, 1, 500).texture; g.scene.environmentIntensity = 0.2;
       pm.dispose();
     }
   }
@@ -256,17 +268,18 @@ export class World {
       const f = 0.86 + 0.14 * Math.sin(t * 7.3 + L.flick) * Math.sin(t * 3.1 + L.flick * 2.0);
       L.src.intensity = (L.kind === 'stone' ? 15 : 11) * L.bright * f;
       const s = L.kind === 'stone' ? 2.6 : 2.0;
-      g.glows.add(L.x, L.y, L.z, s * f, s * f, 1.0, 0.60, 0.26, 0.085 * L.bright);
-      g.glows.add(L.x, L.y, L.z, 0.75, 0.75, 1.0, 0.80, 0.52, 0.26 * L.bright);
-      this.decals.add(L.x, L.z, L.kind === 'stone' ? 5.5 : 4.2, 1.0, 0.58, 0.25, 0.20 * L.bright * f);
+      /* 暗黑皮肤第二刀：灯晕收小、色偏往深琥珀 —— 暖光只做点缀，不能糊成一团黄雾 */
+      g.glows.add(L.x, L.y, L.z, s * f, s * f, 1.0, 0.52, 0.18, 0.075 * L.bright);
+      g.glows.add(L.x, L.y, L.z, 0.75, 0.75, 1.0, 0.74, 0.40, 0.22 * L.bright);
+      this.decals.add(L.x, L.z, L.kind === 'stone' ? 4.6 : 3.6, 1.0, 0.52, 0.18, 0.17 * L.bright * f);
     }
     for (const F of this.flames) {
       const f = 0.75 + 0.25 * Math.sin(t * 11 + F.ph) * Math.sin(t * 5.7 + F.ph * 1.7);
       F.src.intensity = 30 * F.bright * f;
-      g.glows.add(F.x, F.y + 0.25, F.z, F.size * 4.2 * f, F.size * 5 * f, 1.0, 0.45, 0.12, 0.24);
-      g.glows.add(F.x, F.y + 0.2 + 0.08 * Math.sin(t * 17 + F.ph), F.z, F.size * 1.3, F.size * 2.2, 1.0, 0.75, 0.36, 0.6);
+      g.glows.add(F.x, F.y + 0.25, F.z, F.size * 4.2 * f, F.size * 5 * f, 1.0, 0.42, 0.10, 0.20);
+      g.glows.add(F.x, F.y + 0.2 + 0.08 * Math.sin(t * 17 + F.ph), F.z, F.size * 1.3, F.size * 2.2, 1.0, 0.72, 0.32, 0.58);
       g.glows.add(F.x + 0.1 * Math.sin(t * 9 + F.ph), F.y + 0.55 + 0.15 * Math.sin(t * 13 + F.ph), F.z, F.size * 0.7, F.size * 1.3, 1.0, 0.9, 0.6, 0.8);
-      this.decals.add(F.x, F.z, 6.0, 1.0, 0.42, 0.14, 0.34 * F.bright * f);
+      this.decals.add(F.x, F.z, 5.2, 1.0, 0.38, 0.11, 0.30 * F.bright * f);
     }
     for (let i = 0; i < 14; i++) {
       const a = i * 2.399 + t * 0.02, r = 9 + (i * 7 % 13);

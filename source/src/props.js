@@ -52,6 +52,12 @@ export class Builder {
   build(mat, shadow) { const mesh = new THREE.Mesh(this.geometry(), mat); mesh.castShadow = shadow !== false; mesh.receiveShadow = true; return mesh; }
 }
 
+/* 暗黑皮肤第三刀（植被去饱和）：摇曳植被统一把饱和度压到四成、再往冷青偏一点。
+   map.js 的竹丛（顶点色 0x6f9a52 / 0x3f7a34，高饱和青绿）也走这条 sway()，所以不动 map.js 也能压住。 */
+const DESAT_GLSL = `float dlum = dot(diffuseColor.rgb, vec3(0.2126,0.7152,0.0722));
+diffuseColor.rgb = mix(vec3(dlum), diffuseColor.rgb, 0.40);
+diffuseColor.rgb *= vec3(0.90,1.0,0.95);`;
+
 function sway(mat, uTime, amp, bands) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime; sh.uniforms.uHeroV = SEE.uHeroV; sh.uniforms.uSeeR = SEE.uSeeR;
@@ -71,8 +77,8 @@ function sway(mat, uTime, amp, bands) {
         gl_Position = projectionMatrix * mvPosition;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vH;\n' + SEE_GLSL)
-      .replace('#include <color_fragment>', 'seeThrough(vViewPosition);\n#include <color_fragment>\n' + (bands ? 'float band = smoothstep(0.40, 0.5, abs(fract(vH*1.15)-0.5)); diffuseColor.rgb *= 1.0-0.5*band;\n' : ''))
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5);\ntotalEmissiveRadiance += vec3(0.09, 0.15, 0.21) * rimF * smoothstep(0.3, 4.0, vH);');
+      .replace('#include <color_fragment>', 'seeThrough(vViewPosition);\n#include <color_fragment>\n' + DESAT_GLSL + (bands ? 'float band = smoothstep(0.40, 0.5, abs(fract(vH*1.15)-0.5)); diffuseColor.rgb *= 1.0-0.5*band;\n' : ''))
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat rimF = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5);\ntotalEmissiveRadiance += vec3(0.07, 0.12, 0.18) * rimF * smoothstep(0.3, 4.0, vH);');
   };
   return mat;
 }
