@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TREES, OUTER_BAMBOO, ARENA_RECT, WALK, N_BAMBOO, BEACONS } from './sim/layout.js';
 import { ITEMS, rollLoot } from './sim/items.js';
 import { ZONE_K, zoneOf } from './sim/layout.js';
+import { S, SF, itN } from './theme/strings.js';
 
 // ============================================================
 // 第六批：场景物件互动
@@ -175,14 +176,14 @@ export class Props {
 
   // ---------------- 碰撞体 / 视线 / 寻路 ----------------
   _setRect(prop, rect) {
-    const S = this.w.solids, i = prop.rect ? S.indexOf(prop.rect) : -1;
-    if (i >= 0) S.splice(i, 1);
-    prop.rect = rect; if (rect) S.push(rect);
+    const SS = this.w.solids, i = prop.rect ? SS.indexOf(prop.rect) : -1;
+    if (i >= 0) SS.splice(i, 1);
+    prop.rect = rect; if (rect) SS.push(rect);
   }
   _setSight(prop, rect) {
-    const S = this.w.sight, i = prop.sight ? S.indexOf(prop.sight) : -1;
-    if (i >= 0) S.splice(i, 1);
-    prop.sight = rect; if (rect) S.push(rect);
+    const SS = this.w.sight, i = prop.sight ? SS.indexOf(prop.sight) : -1;
+    if (i >= 0) SS.splice(i, 1);
+    prop.sight = rect; if (rect) SS.push(rect);
   }
   // 碰撞体变了：只重算这一小块寻路网格
   _nav(a, b) {
@@ -222,7 +223,7 @@ export class Props {
       const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
       if (d > reach + p.r) continue;
       if (d > 1.6 + p.r && Math.abs(angDiff(yaw, Math.atan2(dx, dz))) > half) continue;
-      if (p.type === 'tree') { p.hp -= heavy ? 3 : 1; n++; g.fx.burst(p.x, 1.2, p.z, 6, COL.wood, 4, 0.3, 0.14); g.audio.sfx('hit', 0); if (p.hp <= 0) this._fell(p, x, z); else g.ui.float('砍树', p.x, 2.2, p.z, 'loot r0'); }
+      if (p.type === 'tree') { p.hp -= heavy ? 3 : 1; n++; g.fx.burst(p.x, 1.2, p.z, 6, COL.wood, 4, 0.3, 0.14); g.audio.sfx('hit', 0); if (p.hp <= 0) this._fell(p, x, z); else g.ui.float(S('t.floatCutTree', '砍树'), p.x, 2.2, p.z, 'loot r0'); }
       else if (p.type === 'bamboo') {
         n++; g.fx.burst(p.x, 1.0, p.z, 6, COL.leaf, 4, 0.3, 0.14); g.audio.sfx('hit', 0);
         // 第七批：重击 = 整丛放倒（第三条用法）；轻击仍是两刀砍成竹签阵
@@ -288,7 +289,7 @@ export class Props {
       const cx = e.x < r.x0 ? r.x0 : e.x > r.x1 ? r.x1 : e.x, cz = e.z < r.z0 ? r.z0 : e.z > r.z1 ? r.z1 : e.z;
       if (Math.hypot(e.x - cx, e.z - cz) > e.r + 0.55) continue;
       const dmg = e.kind === 'boss' ? 110 : Math.max(12, Math.round(e.maxHp * 0.55));
-      g.ui.float('砸中', e.x, 2.6 * e.scale, e.z, 'perfect');
+      g.ui.float(S('t.floatSmash', '砸中'), e.x, 2.6 * e.scale, e.z, 'perfect');
       if (g._damage(e, dmg, f.dx, f.dz, true, false, 0, false)) crushed++;
     }
     this.stats.crushed += crushed;
@@ -355,7 +356,7 @@ export class Props {
       const cx = e.x < r.x0 ? r.x0 : e.x > r.x1 ? r.x1 : e.x, cz = e.z < r.z0 ? r.z0 : e.z > r.z1 ? r.z1 : e.z;
       if (Math.hypot(e.x - cx, e.z - cz) > e.r + 0.5) continue;
       const dmg = e.kind === 'boss' ? BAM_TOPPLE_BOSS : Math.max(10, Math.round(e.maxHp * BAM_TOPPLE_K));
-      g.ui.float('砸中', e.x, 2.6 * e.scale, e.z, 'perfect');
+      g.ui.float(S('t.floatSmash', '砸中'), e.x, 2.6 * e.scale, e.z, 'perfect');
       if (g._damage(e, dmg, f.dx, f.dz, true, false, 0, false)) crushed++;
     }
     this.stats.crushedBam += crushed;
@@ -376,17 +377,17 @@ export class Props {
   _lightBeacon(i) {
     const g = this.g, h = g.hero, b = this.w.beacons[i];
     if (!b) return 'none';
-    if (b.on) { g.ui.hint('烽火台已经点着了', 1.6); return 'beacon-on'; }
-    if (h.flint <= 0) { g.ui.hint('没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）', 2.2); g.audio.sfx('block'); return 'noflint'; }
+    if (b.on) { g.ui.hint(S('t.beaconOn', '烽火台已经点着了'), 1.6); return 'beacon-on'; }
+    if (h.flint <= 0) { g.ui.hint(S('t.noFlintBox', '没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）'), 2.2); g.audio.sfx('block'); return 'noflint'; }
     h.flint--; this.stats.flintUsed++; this.stats.beacons++;
     this.w.setBeacon(i, true); this.beaconT[i] = BEACON_T; this.beaconR[i] = BEACON_RELURE;
     g.reveal = true;   // 全图容器在小地图显形（第十批 B6：点燃期间有效，全部烽火台熄灭后收回；场景里容器本来就一直渲染，不新增场景对象）
     if (g._watchEvent) g._watchEvent('beacon', b.x, b.z);
     const n = this._lure(b.x, b.z, this.lureR(BEACON_R), 'beacon');
     g.audio.sfx('wind'); g.audio.sfx('boom'); g.gfx.flash = Math.max(g.gfx.flash, 0.3);
-    g.ui.float('烽火', b.x, 4.2, b.z, 'perfect');
+    g.ui.float(S('t.floatBeacon', '烽火'), b.x, 4.2, b.z, 'perfect');
     this._ev('beacon', b.x, b.z, { site: b.site, lured: n, dur: BEACON_T });
-    g._tip('beacon', '烽火把远处的敌人引过来看；全图的容器都在小地图上显形了');
+    g._tip('beacon', S('t.tipBeacon', '烽火把远处的敌人引过来看；全图的容器都在小地图上显形了'));
     return 'beacon';
   }
   _beaconTick(dt) {
@@ -414,7 +415,7 @@ export class Props {
     w.setStake(p.stake, this._m);
     this.traps.push(p); this.stats.cut++;
     this._ev('cut', p.x, p.z);
-    g.ui.float('竹签阵', p.x, 2.0, p.z, 'loot r1'); g.audio.sfx('click');
+    g.ui.float(S('t.floatStake', '竹签阵'), p.x, 2.0, p.z, 'loot r1'); g.audio.sfx('click');
     this.noise(p.x, p.z, 5, 'noise');
   }
   _trapTick(dt) {
@@ -429,7 +430,7 @@ export class Props {
         if (now - (p.hit.get(e) || -99) < STAKE_CD) continue;
         p.hit.set(e, now); p.charges--; this.stats.staked++;
         const nx = d > 1e-3 ? dx / d : 0, nz = d > 1e-3 ? dz / d : 1;
-        g.ui.float('踩中竹签', e.x, 2.4 * e.scale, e.z, 'perfect'); g.audio.sfx('hit', 1);
+        g.ui.float(S('t.floatStakeHit', '踩中竹签'), e.x, 2.4 * e.scale, e.z, 'perfect'); g.audio.sfx('hit', 1);
         g.fx.burst(p.x, 0.4, p.z, 8, COL.leaf, 5, 0.3, 0.16);
         g._damage(e, D.trapDmg, nx, nz, true, false, 0, false);
         this._ev('stake', p.x, p.z, { who: e.kind, left: p.charges });
@@ -442,7 +443,7 @@ export class Props {
   _smash(p) {
     const g = this.g, w = this.w, c = p.c;
     if (p.state !== 'stand') return false;
-    if (c.lock) { g.ui.hint('上锁的箱子砸不开：得先找到铜钥匙', 2); g.audio.sfx('block'); return false; }   // 不许靠砸绕过钥匙
+    if (c.lock) { g.ui.hint(S('t.lockHint', '上锁的箱子砸不开：得先找到铜钥匙'), 2); g.audio.sfx('block'); return false; }   // 不许靠砸绕过钥匙
     p.state = 'smashed'; this.stats.smashed++;
     // 货直接掉出来（不用读条）；易碎的珍品有概率摔碎
     if (!c.loot.length && !c.left.length && !c.done) c.loot = rollLoot(c.kind, g.diff.loot, ZONE_K[zoneOf(c.z)]);
@@ -458,9 +459,9 @@ export class Props {
     if (got.length) g.stat.looted++;
     w.smashContainer(c);
     const old = p.rect; this._setRect(p, null); this._nav(old || { x0: p.x - 1, z0: p.z - 1, x1: p.x + 1, z1: p.z + 1 });
-    got.forEach((id, i) => g.ui.float('+ ' + ITEMS[id].n, p.x, 1.5 + i * 0.42, p.z, 'loot r' + ITEMS[id].r));
-    if (lost.length) g.ui.float('摔碎 ' + lost.length + ' 件', p.x, 2.2 + got.length * 0.42, p.z, 'hurt');
-    if (full.length) g.ui.hint('行囊满了：' + full.length + ' 件留在碎箱里，回头再翻', 2.2);
+    got.forEach((id, i) => g.ui.float('+ ' + itN(id, ITEMS[id]), p.x, 1.5 + i * 0.42, p.z, 'loot r' + ITEMS[id].r));
+    if (lost.length) g.ui.float(SF('t.floatSmashed', '摔碎 {0} 件', lost.length), p.x, 2.2 + got.length * 0.42, p.z, 'hurt');
+    if (full.length) g.ui.hint(SF('t.boxBagFull', '行囊满了：{0} 件留在碎箱里，回头再翻', full.length), 2.2);
     g.ui.bagDirty = true; g.audio.sfx('block'); g.audio.sfx('hit', 2);
     g.fx.burst(p.x, 0.6, p.z, 14, COL.wood, 6, 0.4, 0.2); g.cam.shake = Math.max(g.cam.shake, 0.3);
     this._ev('smash', p.x, p.z, { kind: c.kind, got: got.length, lost: lost.length, lostV, gotV, full: full.length });
@@ -482,7 +483,7 @@ export class Props {
       if (Math.hypot(h.x - nx, h.z - nz) < 0.9) return true;
       return false;
     };
-    if (blocked()) { g.ui.hint('推不动：前面有东西挡着', 1.6); g.audio.sfx('block'); return false; }
+    if (blocked()) { g.ui.hint(S('t.pushBlocked', '推不动：前面有东西挡着'), 1.6); g.audio.sfx('block'); return false; }
     const old = p.rect;
     this._setRect(p, null); this._setSight(p, null);
     p.x = c.x = nx; p.z = c.z = nz; c.mesh.position.set(nx, 0, nz);
@@ -491,7 +492,7 @@ export class Props {
     p.pushed = true; this.stats.pushed++;
     this._nav(old || p.rect, p.rect);
     g.audio.sfx('block'); g.fx.puff(nx, 0.3, nz, 5, COL.dust, 2.4, 0.6, 0.9, 0.4);
-    g.ui.float('掩体', nx, 1.9, nz, 'loot r1');
+    g.ui.float(S('t.floatCover', '掩体'), nx, 1.9, nz, 'loot r1');
     this._ev('push', nx, nz, { kind: c.kind });
     if (g._watchEvent) g._watchEvent('push', nx, nz);
     this.noise(nx, nz, 6, 'noise');
@@ -501,7 +502,7 @@ export class Props {
   // ---------------- 点火 ----------------
   _ignite(p) {
     const g = this.g, h = g.hero;
-    if (h.flint <= 0) { g.ui.hint('没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）', 2.2); g.audio.sfx('block'); return false; }
+    if (h.flint <= 0) { g.ui.hint(S('t.noFlintBox', '没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）'), 2.2); g.audio.sfx('block'); return false; }
     h.flint--; this.stats.flintUsed++;
     const dur = p.type === 'bamboo' ? 12 : 14, was = p.state;
     p.state = 'burn';
@@ -510,15 +511,15 @@ export class Props {
     if (p.type === 'cont') {   // 箱子里的货烧掉（先搜后烧就没损失）
       const c = p.c, all = c.loot.concat(c.left);
       const v = all.reduce((s, id) => s + (ITEMS[id] ? ITEMS[id].v : 0), 0);
-      if (all.length) { this.stats.valueLost += v; g.ui.float('烧毁 ' + all.length + ' 件', p.x, 2.4, p.z, 'hurt'); }
+      if (all.length) { this.stats.valueLost += v; g.ui.float(SF('t.floatBurnt', '烧毁 {0} 件', all.length), p.x, 2.4, p.z, 'hurt'); }
       c.loot = []; c.left = []; c.done = true; c.counted = true; c.smashed = true; this.w.smashContainer(c);   // 烧完只剩一地碎木
     } else if (was !== 'fallen') this.w.setBam(p.kind, p.i, true);   // 第七批：已经放倒的竹子保持倒伏（烧完直接消失）
     g.audio.sfx('wind'); g.audio.sfx('boom'); g.gfx.flash = Math.max(g.gfx.flash, 0.35);
-    g.ui.float('点火', p.x, 2.4, p.z, 'perfect');
+    g.ui.float(S('t.floatIgnite', '点火'), p.x, 2.4, p.z, 'perfect');
     this._ev('ignite', p.x, p.z, { kind: p.type, dur });
     if (g._watchEvent) g._watchEvent('fire', p.x, p.z);
     const n = this._lure(p.x, p.z, this.lureR(18), 'lure');
-    g._tip('fire', '火光会把附近的敌人引过来看：趁他们离岗，绕过去或动手');
+    g._tip('fire', S('t.tipIgnite', '火光会把附近的敌人引过来看：趁他们离岗，绕过去或动手'));
     return true;
   }
   _fireTick(dt) {
@@ -574,8 +575,8 @@ export class Props {
       const b = this.w.beacons[bi];
       if (!p || Math.hypot(b.x - h.x, b.z - h.z) <= Math.hypot(p.x - h.x, p.z - h.z)) return this._lightBeacon(bi);
     }
-    if (!p) { g.ui.hint('附近没有能用的东西（箱子可推 / 竹丛可点 / 烽火台可点）', 1.6); return 'none'; }
-    if (p.type === 'tree') { g.ui.hint('枯树要拿刀砍倒：倒下能砸人、挡箭、挡视线', 2.2); g.audio.sfx('block'); return 'tree'; }
+    if (!p) { g.ui.hint(S('t.noUseTarget', '附近没有能用的东西（箱子可推 / 竹丛可点 / 烽火台可点）'), 1.6); return 'none'; }
+    if (p.type === 'tree') { g.ui.hint(S('t.treeHint', '枯树要拿刀砍倒：倒下能砸人、挡箭、挡视线'), 2.2); g.audio.sfx('block'); return 'tree'; }
     if (p.type === 'bamboo') return this._ignite(p) ? 'ignite' : 'noflint';
     if (!p.pushed) return this._push(p) ? 'push' : 'blocked';
     return this._ignite(p) ? 'ignite' : 'noflint';
@@ -661,8 +662,8 @@ export class Props {
   // 画火光（由 World.update 在贴地光斑的 begin / end 之间调用）
   // 第七批：所有火都画火苗 / 光晕 / 光斑；灯只有 8 个槽，按离主角远近分配给最近的几堆
   draw(D, gfx, t) {
-    const h = this.g.hero, F = this.fires, S = this.fireSrc;
-    for (let i = 0; i < S.length; i++) S[i].intensity = 0;
+    const h = this.g.hero, F = this.fires, FS = this.fireSrc;
+    for (let i = 0; i < FS.length; i++) FS[i].intensity = 0;
     for (let i = 0; i < F.length; i++) {
       const f = F[i];
       const k = Math.min(1, f.t / 0.4) * Math.min(1, (f.dur - f.t) / 0.8), fl = 0.8 + 0.14 * Math.sin(t * 13 + i) + 0.06 * Math.sin(t * 29.3 + i * 2);
@@ -671,11 +672,11 @@ export class Props {
       gfx.glows.add(f.x + 0.1 * Math.sin(t * 9), 0.55 + 0.15 * Math.sin(t * 13), f.z, 0.7, 1.3, 1.0, 0.9, 0.6, 0.8 * k);
       D.add(f.x, f.z, 5.5, 1.0, 0.45, 0.15, 0.5 * k * fl);
     }
-    const n = Math.min(F.length, S.length);
-    if (F.length > S.length) {
+    const n = Math.min(F.length, FS.length);
+    if (F.length > FS.length) {
       const order = F.map((f, i) => i).sort((a, b) => ((F[a].x - h.x) ** 2 + (F[a].z - h.z) ** 2) - ((F[b].x - h.x) ** 2 + (F[b].z - h.z) ** 2));
-      for (let j = 0; j < n; j++) { const f = F[order[j]], s = S[j]; s.x = f.x; s.z = f.z; s.intensity = 26 * f._k * f._fl; }
-    } else for (let j = 0; j < n; j++) { const f = F[j], s = S[j]; s.x = f.x; s.z = f.z; s.intensity = 26 * f._k * f._fl; }
+      for (let j = 0; j < n; j++) { const f = F[order[j]], s = FS[j]; s.x = f.x; s.z = f.z; s.intensity = 26 * f._k * f._fl; }
+    } else for (let j = 0; j < n; j++) { const f = F[j], s = FS[j]; s.x = f.x; s.z = f.z; s.intensity = 26 * f._k * f._fl; }
     for (const p of this.traps) if (p.state === 'stake') D.add(p.x, p.z, 1.5, 0.55, 0.75, 0.45, 0.16);
     // 第七批：踩废 / 烧完 / 放倒留下的断竹茬，贴一小片暗光斑，远处也看得出这里发生过什么
     for (const p of this.traces) D.add(p.x, p.z, 1.25, 0.5, 0.56, 0.38, 0.1);

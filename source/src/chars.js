@@ -69,17 +69,18 @@ export function charMaterial(rim, rimK, glow) {
   return m;
 }
 
-/* ---------- 各类角色的配色 ---------- */
-/* rim = 轮廓光颜色，rimK = 轮廓光强度：
-   主角走冷蓝月光（最亮，是视线的锚点）；普通敌人走冷钢蓝（剪影能读出来又不抢暖色火光）；
-   寨主留血红色 —— 全场唯一允许的暖色重音。 */
+/* ---------- 各类角色的配色 ----------
+   修仙题材（第一批）：主角是修士（道袍 / 玉冠 / 灵剑），走青碧灵光 —— 最亮，是视线的锚点；
+   妖兽 / 符修 / 法修 / 护道 各走自己的冷色（妖绿 / 青符 / 紫霄 / 玄铁），剪影能读出来又不抢主角；
+   妖王留朱红 —— 全场唯一允许的暖色重音。
+   rim = 轮廓光颜色，rimK = 轮廓光强度；skin 肤色 / cloth 衣 / forearm 护臂 / hand 手 / pants 裤 / boot 靴 / sole 底 */
 export const KINDS = {
-  hero: { rim: 0x9ec6ff, rimK: 1.15, scale: 1.0, skin: 0xc79a78, cloth: 0x1b2536, forearm: 0x232830, hand: 0x15171c, pants: 0x121822, boot: 0x0c0e13, sole: 0x08090c, joint: 0.62 },
-  bandit: { rim: 0x8fb4e8, rimK: 0.52, scale: 1.0, skin: 0xb58a66, cloth: 0x5c4630, forearm: 0xb58a66, hand: 0xa87e5c, pants: 0x2c241c, boot: 0x15100c, sole: 0x0e0a08, joint: 0.72 },
-  archer: { rim: 0x8fb4e8, rimK: 0.5, scale: 0.97, skin: 0xb58a66, cloth: 0x3b4a3c, forearm: 0x26302a, hand: 0x1a1e1b, pants: 0x232c26, boot: 0x0e1210, sole: 0x0a0c0b, joint: 0.72 },
-  gunner: { rim: 0x9ab6e2, rimK: 0.54, scale: 1.04, skin: 0xa87a58, cloth: 0x6a3220, forearm: 0xa87a58, hand: 0x94684a, pants: 0x241814, boot: 0x100a08, sole: 0x0a0605, joint: 0.72 },
-  shield: { rim: 0xa6bce0, rimK: 0.56, scale: 1.12, skin: 0xa87a58, cloth: 0x3a3e48, forearm: 0x25272d, hand: 0x1a1b20, pants: 0x1c1e24, boot: 0x0c0d10, sole: 0x08090b, joint: 0.78 },
-  boss: { rim: 0xff4a28, rimK: 0.62, scale: 1.45, skin: 0x9a6a50, cloth: 0x2c1619, forearm: 0x1a0e10, hand: 0x140c0e, pants: 0x1a1012, boot: 0x0a0608, sole: 0x060405, joint: 0.72 }
+  hero: { rim: 0x9ff0d8, rimK: 1.2, scale: 1.0, skin: 0xd9bb96, cloth: 0x2e4f5a, forearm: 0x274049, hand: 0x16262a, pants: 0x1b2c33, boot: 0x101a1e, sole: 0x0a0f12, joint: 0.62 },
+  bandit: { rim: 0x9ad8a0, rimK: 0.55, scale: 1.0, skin: 0x8f8a6a, cloth: 0x3f4a34, forearm: 0x6a6a4e, hand: 0x555240, pants: 0x2c2f22, boot: 0x14160f, sole: 0x0c0d09, joint: 0.72 },
+  archer: { rim: 0x8fd0e8, rimK: 0.52, scale: 0.97, skin: 0xd0b090, cloth: 0x2a4a52, forearm: 0x1e3a40, hand: 0x14282c, pants: 0x183038, boot: 0x0c1a1e, sole: 0x080f12, joint: 0.72 },
+  gunner: { rim: 0xa89ce8, rimK: 0.56, scale: 1.04, skin: 0xd2b598, cloth: 0x4a2f52, forearm: 0x6a4a72, hand: 0x533a5c, pants: 0x2c1e33, boot: 0x170f1c, sole: 0x0d0912, joint: 0.72 },
+  shield: { rim: 0xb0c6e0, rimK: 0.58, scale: 1.12, skin: 0xc9ab88, cloth: 0x2e3a46, forearm: 0x1e2833, hand: 0x151c24, pants: 0x18202a, boot: 0x0b0f15, sole: 0x07090d, joint: 0.78 },
+  boss: { rim: 0xff5a3a, rimK: 0.66, scale: 1.45, skin: 0x9a7a62, cloth: 0x2e1a24, forearm: 0x20101a, hand: 0x160a12, pants: 0x1e1218, boot: 0x0c0609, sole: 0x070406, joint: 0.72 }
 };
 const _col = new THREE.Color();
 function bodyColor(K, bone, part) {

@@ -7,6 +7,7 @@ import { CONT } from './map.js';
 import { VP, getMode } from './vp.js';
 import { HALF, SITE_INFO } from './sim/layout.js';
 import { S, SF, T, THEME_ID, itN, itD, itG, ctN, enN } from './theme/strings.js';
+import { applySkin } from './theme/skin.js';
 
 // ============================================================
 // 界面：标题 / 营地（出战·仓库·行商·营帐）/ 局内 HUD / 行囊 / 结算
@@ -69,7 +70,8 @@ export class UI {
   // ---------------- 输入模式 / 屏幕方向 ----------------
   /* 题材：虚拟键上的字（斩 / 闪 / 绝 / 搜 / 药 / 囊 / 用）、标题页与妖王血条的名字走文案表。
      只改按钮里的第一个文本节点 —— 键上的计数 <i>（药 0 / 用 0）不能动。
-     data-theme 挂在 <html> 上：CSS 皮肤（玉石 / 水墨 / 符纹）按它切。 */
+     data-theme 挂在 <html> 上：CSS 皮肤（玉石 / 水墨 / 符纹）按它切。
+     皮肤由 theme/skin.js 运行时注入 —— 不写进默认 CSS，武侠包产物外观不变。 */
   _themeLabels() {
     const B = [['bAtk', 'act.atk'], ['bDash', 'act.dash'], ['bUlt', 'act.ult'], ['bSearch', 'act.search'], ['bHeal', 'act.heal'], ['bBag', 'act.bag'], ['bUse', 'act.use']];
     for (const [id, key] of B) {
@@ -82,6 +84,7 @@ export class UI {
     const sl = document.querySelector('#title .seal'); if (sl) sl.textContent = S('t.seal');
     const sb = document.querySelector('#title .sub'); if (sb) sb.textContent = S('t.subtitle');
     const rt = document.querySelector('#rotate b'); if (rt) rt.textContent = S('t.rotate');
+    applySkin(THEME_ID);
     document.documentElement.setAttribute('data-theme', THEME_ID);
   }
   _touchUI() { return this.input.touch || coarse(); }   // 收到过真实触摸也算触屏（触屏笔记本默认按桌面显示，一碰就切过来）

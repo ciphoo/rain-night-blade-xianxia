@@ -272,7 +272,25 @@ export const WUXIA = {
   't.mpYou': '（你）',
   't.mpLoot': '搜到货', 't.mpSearchable': '可搜刮', 't.mpExOpen': '撤离点已开', 't.mpExWait': '撤离点 {0} 秒后开',
   't.mpWave': '追兵来了', 't.mpDown': '队友倒地了', 't.mpYouDown': '你倒下了', 't.mpRevive': '队友被扶起来了',
-  't.mpOutOk': '撤离成功', 't.mpAllOut': '全员撤离', 't.mpFail': '任务失败'
+  't.mpOutOk': '撤离成功', 't.mpAllOut': '全员撤离', 't.mpFail': '任务失败',
+
+  /* ---- 局内物件 / 提示（objects.js） ---- */
+  't.floatCutTree': '砍树', 't.floatSmash': '砸中',
+  't.beaconOn': '烽火台已经点着了',
+  't.noFlintBox': '没有火折子了（搜木箱 / 兵器架 / 宝箱可能摸得到）',
+  't.floatBeacon': '烽火',
+  't.tipBeacon': '烽火把远处的敌人引过来看；全图的容器都在小地图上显形了',
+  't.floatStake': '竹签阵', 't.floatStakeHit': '踩中竹签',
+  't.lockHint': '上锁的箱子砸不开：得先找到铜钥匙',
+  't.floatSmashed': '摔碎 {0} 件',
+  't.boxBagFull': '行囊满了：{0} 件留在碎箱里，回头再翻',
+  't.pushBlocked': '推不动：前面有东西挡着',
+  't.floatCover': '掩体',
+  't.floatBurnt': '烧毁 {0} 件',
+  't.floatIgnite': '点火',
+  't.tipIgnite': '火光会把附近的敌人引过来看：趁他们离岗，绕过去或动手',
+  't.noUseTarget': '附近没有能用的东西（箱子可推 / 竹丛可点 / 烽火台可点）',
+  't.treeHint': '枯树要拿刀砍倒：倒下能砸人、挡箭、挡视线'
 };
 
 /* ------------------------------------------------------------
@@ -453,7 +471,19 @@ export const XIANXIA = {
   't.tipKey': '上锁了，要一把铜钥', 't.tipBagFull': '储物袋已满',
   't.tipEquipSpace': '{0} 要占 {1}×{2} 格，腾出的位置放不下',
   't.tipNoSpace': '储物袋放不下换下来的旧装备',
-  't.exNeedToken': '密道要妖王令才开'
+  't.exNeedToken': '密道要妖王令才开',
+
+  /* ---- 局内物件 / 提示 ---- */
+  't.floatCutTree': '伐木',
+  't.beaconOn': '引魂台已经点着了',
+  't.noFlintBox': '没有火折子了（搜檀木箱 / 法器架 / 玄铁宝箱可能摸得到）',
+  't.floatBeacon': '引魂',
+  't.tipBeacon': '引魂火把远处的敌人引过来看；全图的容器都在小地图上显形了',
+  't.lockHint': '上锁的箱子砸不开：得先找到铜钥',
+  't.boxBagFull': '储物袋满了：{0} 件留在碎箱里，回头再翻',
+  't.tipIgnite': '灵火会把附近的敌人引过来看：趁他们离岗，绕过去或动手',
+  't.noUseTarget': '附近没有能用的东西（箱子可推 / 竹丛可点 / 引魂台可点）',
+  't.treeHint': '枯树要拿剑砍倒：倒下能砸人、挡箭、挡视线'
 };
 
 /* 生效表：WUXIA 打底，XIANXIA 覆盖。没在 XIANXIA 里写的 key 一律落回 WUXIA，

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { S } from './theme/strings.js';
 
 export const ARENA_R = 13;
 
@@ -109,13 +110,15 @@ class Decals {
 }
 
 export const ENVS = [
-  /* 暗黑皮肤第二刀：天光（hemi）压到原来的六成，月光只小幅收；调色（grade）降饱和、提对比 —— 底色压成冷青蓝。
-     竹林夜雨：竹林最绿，所以去饱和最狠（sat 0.82），火光点留在灯笼上。 */
-  { name: '竹林夜雨', fog: 0x08140f, fogD: 0.030, tint: [0.075, 0.105, 0.085], top: 0x020608, hor: 0x0b1a18, moon: 1.42, hemi: 0.3, stream: [0, 0, 0], grade: [0.82, 1.1, [-0.004, 0.006, 0.012], [1.0, 1.0, 1.02]] },
-  { name: '荒村野店', fog: 0x0a1118, fogD: 0.030, tint: [0.095, 0.095, 0.09], top: 0x03060b, hor: 0x101a26, moon: 1.24, hemi: 0.28, stream: [0, 0, 0], grade: [0.8, 1.1, [0.0, 0.003, 0.008], [1.03, 1.0, 0.97]] },
-  { name: '断桥残灯', fog: 0x081220, fogD: 0.032, tint: [0.07, 0.09, 0.11], top: 0x02050a, hor: 0x0c1a2c, moon: 1.5, hemi: 0.3, stream: [-22, -16, 1], grade: [0.78, 1.11, [-0.004, 0.004, 0.016], [1.0, 1.0, 1.04]] },
-  { name: '山门石阶', fog: 0x0b0e13, fogD: 0.030, tint: [0.10, 0.10, 0.105], top: 0x030508, hor: 0x121820, moon: 1.34, hemi: 0.28, stream: [0, 0, 0], grade: [0.76, 1.12, [0.0, 0.002, 0.008], [1.02, 1.0, 0.98]] },
-  { name: '黑风寨前', fog: 0x130b0a, fogD: 0.031, tint: [0.11, 0.08, 0.07], top: 0x060303, hor: 0x1e0f0c, moon: 1.05, hemi: 0.26, stream: [0, 0, 0], grade: [0.88, 1.09, [0.012, 0.0, -0.004], [1.06, 0.98, 0.94]] }
+  /* 修仙题材（第一批）：五幕 = 青冥竹海 / 洞天废墟 / 古战场 / 仙门石阶 / 幽冥墟前。
+     名字走文案表（theme/strings.js 的 env.*），配色改成青碧 / 幽紫 / 朱砂的仙门口味；
+     雾、天光、调色（grade）只改颜色与饱和 —— 不加灯、不加 pass、不动几何。
+     竹林夜雨（青冥竹海）：最绿的地方，去饱和最狠（sat 0.82），灵火点在灯上。 */
+  { name: S('env.0'), fog: 0x06120f, fogD: 0.030, tint: [0.07, 0.105, 0.09], top: 0x02060a, hor: 0x0a1a1c, moon: 1.42, hemi: 0.3, stream: [0, 0, 0], grade: [0.82, 1.1, [-0.004, 0.006, 0.012], [1.0, 1.0, 1.02]] },
+  { name: S('env.1'), fog: 0x0b1014, fogD: 0.030, tint: [0.095, 0.095, 0.09], top: 0x03060b, hor: 0x101a26, moon: 1.24, hemi: 0.28, stream: [0, 0, 0], grade: [0.8, 1.1, [0.0, 0.003, 0.008], [1.03, 1.0, 0.97]] },
+  { name: S('env.2'), fog: 0x0e1016, fogD: 0.032, tint: [0.075, 0.085, 0.10], top: 0x02050a, hor: 0x0c1a2c, moon: 1.5, hemi: 0.3, stream: [-22, -16, 1], grade: [0.78, 1.11, [-0.004, 0.004, 0.016], [1.0, 1.0, 1.04]] },
+  { name: S('env.3'), fog: 0x08121a, fogD: 0.030, tint: [0.10, 0.10, 0.105], top: 0x030508, hor: 0x0e1a26, moon: 1.34, hemi: 0.28, stream: [0, 0, 0], grade: [0.76, 1.12, [0.0, 0.002, 0.008], [1.02, 1.0, 0.98]] },
+  { name: S('env.4'), fog: 0x0d0a18, fogD: 0.031, tint: [0.09, 0.07, 0.12], top: 0x050310, hor: 0x140d24, moon: 1.05, hemi: 0.26, stream: [0, 0, 0], grade: [0.86, 1.10, [0.006, 0.0, 0.008], [1.02, 0.98, 1.04]] }
 ];
 
 export class World {
@@ -144,13 +147,13 @@ export class World {
     for (const s of this.lamps) this.gfx.lights.remove(s.src);
     this.lamps = []; this.flames = []; this.flags = [];
   }
-  /* 一盏灯：石灯（stone）或挂灯（paper） */
+  /* 一盏灯：石灯（stone，青玉灯台）或挂灯（paper，青碧灵灯） */
   lamp(x, y, z, kind, bright) {
-    const g = this.gfx, src = g.lights.add(x, y + (kind === 'stone' ? 1.25 : 0), z, kind === 'stone' ? 0xffb060 : 0xffc880, (bright || 1) * (kind === 'stone' ? 15 : 11), 15, 0);
+    const g = this.gfx, src = g.lights.add(x, y + (kind === 'stone' ? 1.25 : 0), z, kind === 'stone' ? 0x7ad8c0 : 0x9fe8d8, (bright || 1) * (kind === 'stone' ? 15 : 11), 15, 0);
     this.lamps.push({ x, y: y + (kind === 'stone' ? 1.25 : 0), z, kind, src, flick: Math.random() * 9, bright: bright || 1 });
   }
   flame(x, y, z, size, bright) {
-    const src = this.gfx.lights.add(x, y + 0.3, z, 0xff8a3a, (bright || 1) * 30, 17, 0);
+    const src = this.gfx.lights.add(x, y + 0.3, z, 0x7aa8ff, (bright || 1) * 30, 17, 0);
     this.flames.push({ x, y, z, size: size || 0.5, src, ph: Math.random() * 9, bright: bright || 1 });
   }
   build(act) {
@@ -164,10 +167,10 @@ export class World {
     g.setGrade(E.grade[0], E.grade[1], E.grade[2], E.grade[3]);
     this._bamboo(act);
     const lantern = (x, z, ry) => {
-      S.cyl(0.42, 0.5, 0.22, 6, x, 0.11, z, 0x3a4248, ry).cyl(0.16, 0.2, 1.0, 6, x, 0.72, z, 0x4a5258, ry)
-        .box(0.62, 0.14, 0.62, x, 1.26, z, 0x566068, ry).box(0.9, 0.12, 0.9, x, 1.92, z, 0x3a4248, ry)
-        .cone(0.72, 0.42, 4, x, 2.18, z, 0x3a4248, ry + Math.PI / 4).cyl(0.08, 0.08, 0.2, 5, x, 2.46, z, 0x566068, ry);
-      G.box(0.44, 0.46, 0.44, x, 1.58, z, 0xd99040, ry).box(0.5, 0.06, 0.5, x, 1.58, z, 0x2a2018, ry);
+      S.cyl(0.42, 0.5, 0.22, 6, x, 0.11, z, 0x2e3a44, ry).cyl(0.16, 0.2, 1.0, 6, x, 0.72, z, 0x3a4a54, ry)
+        .box(0.62, 0.14, 0.62, x, 1.26, z, 0x4a5a64, ry).box(0.9, 0.12, 0.9, x, 1.92, z, 0x2e3a44, ry)
+        .cone(0.72, 0.42, 4, x, 2.18, z, 0x2e3a44, ry + Math.PI / 4).cyl(0.08, 0.08, 0.2, 5, x, 2.46, z, 0x4a5a64, ry);
+      G.box(0.44, 0.46, 0.44, x, 1.58, z, 0x9fd8c8, ry).box(0.5, 0.06, 0.5, x, 1.58, z, 0x14262a, ry);
       this.lamp(x, 0.35, z, 'stone', 1);
     };
     if (act === 0) {
@@ -176,19 +179,19 @@ export class World {
       S.rock(0.9, -12.5, 0.3, -3, 0x2a3238, 0.6, 3).rock(0.6, 12.6, 0.2, -5.5, 0x262d32, 0.7, 5).rock(1.1, 13.4, 0.35, 3.5, 0x2a3238, 0.55, 9).rock(0.5, -13, 0.15, 6, 0x30383e, 0.8, 11);
     } else if (act === 1) {
       const hx = -8, hz = -12.5;
-      S.box(7, 2.7, 4.6, hx, 1.35, hz, 0x2a2018).box(7.2, 0.25, 4.8, hx, 0.12, hz, 0x1a1410);
-      for (let i = -3; i <= 3; i++) S.box(0.14, 2.7, 0.1, hx + i * 1.1, 1.35, hz + 2.32, 0x1a1410);
-      S.cone(6.2, 2.6, 4, hx, 4.0, hz, 0x4a3a22, Math.PI / 4, 0, 0, 1.0, 0.72).cone(6.6, 1.1, 4, hx, 3.05, hz, 0x3c2f1b, Math.PI / 4, 0, 0, 1.0, 0.72);
-      S.box(1.5, 2.1, 0.12, hx + 1.6, 1.05, hz + 2.32, 0x100c08);
-      G.box(1.5, 1.1, 0.1, hx - 1.5, 1.5, hz + 2.34, 0xffc878);
-      S.box(0.08, 1.1, 0.14, hx - 1.5, 1.5, hz + 2.4, 0x2a2018).box(1.5, 0.08, 0.14, hx - 1.5, 1.5, hz + 2.4, 0x2a2018);
+      S.box(7, 2.7, 4.6, hx, 1.35, hz, 0x2e3a44).box(7.2, 0.25, 4.8, hx, 0.12, hz, 0x1a2430);
+      for (let i = -3; i <= 3; i++) S.box(0.14, 2.7, 0.1, hx + i * 1.1, 1.35, hz + 2.32, 0x1a2430);
+      S.cone(6.2, 2.6, 4, hx, 4.0, hz, 0x2a3a44, Math.PI / 4, 0, 0, 1.0, 0.72).cone(6.6, 1.1, 4, hx, 3.05, hz, 0x1e2a34, Math.PI / 4, 0, 0, 1.0, 0.72);
+      S.box(1.5, 2.1, 0.12, hx + 1.6, 1.05, hz + 2.32, 0x0e1a20);
+      G.box(1.5, 1.1, 0.1, hx - 1.5, 1.5, hz + 2.34, 0x9fe8d8);
+      S.box(0.08, 1.1, 0.14, hx - 1.5, 1.5, hz + 2.4, 0x14262a).box(1.5, 0.08, 0.14, hx - 1.5, 1.5, hz + 2.4, 0x14262a);
       this.lamp(hx - 1.5, 1.5, hz + 2.9, 'paper', 1.3);
-      S.cyl(0.07, 0.09, 5.2, 6, hx + 5.2, 2.6, hz + 2.6, 0x3a2f24).box(1.5, 0.08, 0.08, hx + 5.9, 4.9, hz + 2.6, 0x3a2f24);
-      this.flags.push({ f: new Flag(1.9, 1.15, 0xb3261e, this.uTime), x: hx + 5.25, y: 4.85, z: hz + 2.6 });
-      for (let i = 0; i < 9; i++) S.box(0.16, 1.3, 0.16, -15 + i * 1.05, 0.65, 6.5 + Math.sin(i) * 0.2, 0x2a2018).box(0.2, 0.1, 0.2, -15 + i * 1.05, 1.32, 6.5 + Math.sin(i) * 0.2, 0x3a2f24);
-      S.box(9, 0.1, 0.1, -10.8, 0.5, 6.5, 0x2a2018).box(9, 0.1, 0.1, -10.8, 1.0, 6.5, 0x2a2018);
-      S.cone(1.5, 1.9, 8, 9, 0.95, -11, 0x5c4d27).cone(1.2, 1.5, 8, 11.6, 0.75, -9.6, 0x4f4220);
-      S.box(0.5, 0.5, 0.9, 4, 0.25, -9, 0x3a2f24).box(0.9, 0.5, 0.5, 4.6, 0.25, -9.8, 0x3a2f24);
+      S.cyl(0.07, 0.09, 5.2, 6, hx + 5.2, 2.6, hz + 2.6, 0x3a4a54).box(1.5, 0.08, 0.08, hx + 5.9, 4.9, hz + 2.6, 0x3a4a54);
+      this.flags.push({ f: new Flag(1.9, 1.15, 0x1f5f6f, this.uTime), x: hx + 5.25, y: 4.85, z: hz + 2.6 });
+      for (let i = 0; i < 9; i++) S.box(0.16, 1.3, 0.16, -15 + i * 1.05, 0.65, 6.5 + Math.sin(i) * 0.2, 0x2e3a44).box(0.2, 0.1, 0.2, -15 + i * 1.05, 1.32, 6.5 + Math.sin(i) * 0.2, 0x3a4a54);
+      S.box(9, 0.1, 0.1, -10.8, 0.5, 6.5, 0x2e3a44).box(9, 0.1, 0.1, -10.8, 1.0, 6.5, 0x2e3a44);
+      S.cone(1.5, 1.9, 8, 9, 0.95, -11, 0x4a5a54).cone(1.2, 1.5, 8, 11.6, 0.75, -9.6, 0x3a4a54);
+      S.box(0.5, 0.5, 0.9, 4, 0.25, -9, 0x3a4a54).box(0.9, 0.5, 0.5, 4.6, 0.25, -9.8, 0x3a4a54);
       lantern(-4.2, -6.5); lantern(10.5, -3); lantern(-11.5, -1);
       this.flame(4.3, 0.5, -8.4, 0.45, 0.9);
     } else if (act === 2) {
@@ -201,28 +204,28 @@ export class World {
       S.rock(1.0, -13, 0.3, -9, 0x232a33, 0.6, 21).rock(0.7, 13, 0.25, -6, 0x1f252d, 0.7, 23).rock(0.9, 12.5, 0.3, 8, 0x232a33, 0.6, 27).rock(0.6, -14.5, 0.2, 10, 0x1f252d, 0.7, 29);
       S.rock(0.5, -3, 0.05, -19, 0x2a3238, 0.4, 31).rock(0.45, 3, 0.05, -20, 0x2a3238, 0.4, 33).rock(0.4, 9, 0.05, -18.5, 0x2a3238, 0.4, 35);
     } else if (act === 3) {
-      for (let i = 0; i < 9; i++) S.box(46, 0.34, 2.4, 0, 0.17 + i * 0.34, -14.2 - i * 2.3, i % 2 ? 0x1b1e24 : 0x1f232a).box(46, 0.06, 0.3, 0, 0.36 + i * 0.34, -13.15 - i * 2.3, 0x2c313a);
+      for (let i = 0; i < 9; i++) S.box(46, 0.34, 2.4, 0, 0.17 + i * 0.34, -14.2 - i * 2.3, i % 2 ? 0x2e3a44 : 0x35424e).box(46, 0.06, 0.3, 0, 0.36 + i * 0.34, -13.15 - i * 2.3, 0x4a5a64);
       const gy = 9 * 0.34, gz = -33.5;
-      S.cyl(0.42, 0.46, 6.4, 8, -5.2, gy + 3.2, gz, 0x5a1f1a).cyl(0.42, 0.46, 6.4, 8, 5.2, gy + 3.2, gz, 0x5a1f1a)
-        .box(1.5, 0.5, 1.5, -5.2, gy + 0.25, gz, 0x4a5258).box(1.5, 0.5, 1.5, 5.2, gy + 0.25, gz, 0x4a5258);
-      S.box(13.5, 0.55, 1.1, 0, gy + 6.2, gz, 0x2a2e36).box(15.5, 0.4, 1.9, 0, gy + 6.7, gz, 0x353a44).box(16.5, 0.3, 2.6, 0, gy + 7.05, gz, 0x2a2e36);
-      S.box(1.6, 0.3, 1.0, -8.4, gy + 7.25, gz, 0x353a44, 0, 0, 0.35).box(1.6, 0.3, 1.0, 8.4, gy + 7.25, gz, 0x353a44, 0, 0, -0.35);
-      S.box(4.4, 1.5, 0.2, 0, gy + 5.1, gz + 0.5, 0x15171c).box(4.6, 0.12, 0.24, 0, gy + 5.88, gz + 0.52, 0xd9a441).box(4.6, 0.12, 0.24, 0, gy + 4.32, gz + 0.52, 0xd9a441);
+      S.cyl(0.42, 0.46, 6.4, 8, -5.2, gy + 3.2, gz, 0x2e4a56).cyl(0.42, 0.46, 6.4, 8, 5.2, gy + 3.2, gz, 0x2e4a56)
+        .box(1.5, 0.5, 1.5, -5.2, gy + 0.25, gz, 0x3a4a54).box(1.5, 0.5, 1.5, 5.2, gy + 0.25, gz, 0x3a4a54);
+      S.box(13.5, 0.55, 1.1, 0, gy + 6.2, gz, 0x2a3a44).box(15.5, 0.4, 1.9, 0, gy + 6.7, gz, 0x4a5a64).box(16.5, 0.3, 2.6, 0, gy + 7.05, gz, 0x2a3a44);
+      S.box(1.6, 0.3, 1.0, -8.4, gy + 7.25, gz, 0x4a5a64, 0, 0, 0.35).box(1.6, 0.3, 1.0, 8.4, gy + 7.25, gz, 0x4a5a64, 0, 0, -0.35);
+      S.box(4.4, 1.5, 0.2, 0, gy + 5.1, gz + 0.5, 0x0e1418).box(4.6, 0.12, 0.24, 0, gy + 5.88, gz + 0.52, 0xc8a85a).box(4.6, 0.12, 0.24, 0, gy + 4.32, gz + 0.52, 0xc8a85a);
       lantern(-7.5, -10.5); lantern(7.5, -10.5); lantern(-12, 4); lantern(12, 4);
-      S.rock(0.9, -13, 0.3, -6, 0x23272e, 0.6, 41).rock(1.1, 13.5, 0.3, 5, 0x1f232a, 0.6, 43);
+      S.rock(0.9, -13, 0.3, -6, 0x2e3a44, 0.6, 41).rock(1.1, 13.5, 0.3, 5, 0x35424e, 0.6, 43);
     } else {
       for (let i = 0; i < 64; i++) {
         const a = Math.PI * (1.04 + 0.92 * i / 63), r = 16.5, x = Math.cos(a) * r, z = Math.sin(a) * r;
         if (Math.abs(x) < 3.6) continue;
         const h = 4.4 + ((i * 37) % 10) * 0.09;
-        S.cyl(0.02, 0.3, 0.9, 5, x, h + 0.4, z, 0x2a1f18).cyl(0.27, 0.3, h, 6, x, h / 2, z, i % 2 ? 0x2a1f18 : 0x33261c);
+        S.cyl(0.02, 0.3, 0.9, 5, x, h + 0.4, z, 0x2e3a44).cyl(0.27, 0.3, h, 6, x, h / 2, z, i % 2 ? 0x2e3a44 : 0x35424e);
       }
-      S.cyl(0.5, 0.55, 6.6, 8, -3.6, 3.3, -16.3, 0x4a1c18).cyl(0.5, 0.55, 6.6, 8, 3.6, 3.3, -16.3, 0x4a1c18).box(9.6, 0.6, 0.9, 0, 6.5, -16.3, 0x3a2c22).box(10.6, 0.35, 1.5, 0, 7.0, -16.3, 0x2a1f18);
-      S.box(1.2, 5.2, 0.3, 0, 3.0, -16.6, 0x0c0808);
-      this.flags.push({ f: new Flag(2.6, 1.5, 0xb3261e, this.uTime), x: -4.4, y: 6.2, z: -15.8 });
-      this.flags.push({ f: new Flag(2.6, 1.5, 0xb3261e, this.uTime), x: 4.4, y: 6.2, z: -15.8 });
-      for (const [x, z] of [[-9, -9], [9, -9], [-12.5, 2], [12.5, 2]]) { S.cyl(0.09, 0.11, 2.3, 6, x, 1.15, z, 0x3a2c22).cyl(0.3, 0.18, 0.35, 6, x, 2.4, z, 0x1a1210); this.flame(x, 2.7, z, 0.6, 1.1); }
-      S.box(1.3, 0.9, 1.3, -5.5, 0.45, -13, 0x2a1f18).box(1.3, 0.9, 1.3, 5.5, 0.45, -13, 0x2a1f18);
+      S.cyl(0.5, 0.55, 6.6, 8, -3.6, 3.3, -16.3, 0x2e4a56).cyl(0.5, 0.55, 6.6, 8, 3.6, 3.3, -16.3, 0x2e4a56).box(9.6, 0.6, 0.9, 0, 6.5, -16.3, 0x3a4a54).box(10.6, 0.35, 1.5, 0, 7.0, -16.3, 0x2e3a44);
+      S.box(1.2, 5.2, 0.3, 0, 3.0, -16.6, 0x0a0814);
+      this.flags.push({ f: new Flag(2.6, 1.5, 0x1f5f6f, this.uTime), x: -4.4, y: 6.2, z: -15.8 });
+      this.flags.push({ f: new Flag(2.6, 1.5, 0x1f5f6f, this.uTime), x: 4.4, y: 6.2, z: -15.8 });
+      for (const [x, z] of [[-9, -9], [9, -9], [-12.5, 2], [12.5, 2]]) { S.cyl(0.09, 0.11, 2.3, 6, x, 1.15, z, 0x3a4a54).cyl(0.3, 0.18, 0.35, 6, x, 2.4, z, 0x14262a); this.flame(x, 2.7, z, 0.6, 1.1); }
+      S.box(1.3, 0.9, 1.3, -5.5, 0.45, -13, 0x2e3a44).box(1.3, 0.9, 1.3, 5.5, 0.45, -13, 0x2e3a44);
       lantern(-11, 9); lantern(11, 9);
     }
     const m = S.build(this.matStatic); this.root.add(m);
@@ -268,18 +271,18 @@ export class World {
       const f = 0.86 + 0.14 * Math.sin(t * 7.3 + L.flick) * Math.sin(t * 3.1 + L.flick * 2.0);
       L.src.intensity = (L.kind === 'stone' ? 15 : 11) * L.bright * f;
       const s = L.kind === 'stone' ? 2.6 : 2.0;
-      /* 暗黑皮肤第二刀：灯晕收小、色偏往深琥珀 —— 暖光只做点缀，不能糊成一团黄雾 */
-      g.glows.add(L.x, L.y, L.z, s * f, s * f, 1.0, 0.52, 0.18, 0.075 * L.bright);
-      g.glows.add(L.x, L.y, L.z, 0.75, 0.75, 1.0, 0.74, 0.40, 0.22 * L.bright);
-      this.decals.add(L.x, L.z, L.kind === 'stone' ? 4.6 : 3.6, 1.0, 0.52, 0.18, 0.17 * L.bright * f);
+      /* 修仙题材：灯晕改青碧灵光（不再是暖黄），地面光斑也一起换色 */
+      g.glows.add(L.x, L.y, L.z, s * f, s * f, 0.30, 0.86, 0.78, 0.075 * L.bright);
+      g.glows.add(L.x, L.y, L.z, 0.75, 0.75, 0.52, 0.86, 0.82, 0.22 * L.bright);
+      this.decals.add(L.x, L.z, L.kind === 'stone' ? 4.6 : 3.6, 0.34, 0.86, 0.78, 0.17 * L.bright * f);
     }
     for (const F of this.flames) {
       const f = 0.75 + 0.25 * Math.sin(t * 11 + F.ph) * Math.sin(t * 5.7 + F.ph * 1.7);
       F.src.intensity = 30 * F.bright * f;
-      g.glows.add(F.x, F.y + 0.25, F.z, F.size * 4.2 * f, F.size * 5 * f, 1.0, 0.42, 0.10, 0.20);
-      g.glows.add(F.x, F.y + 0.2 + 0.08 * Math.sin(t * 17 + F.ph), F.z, F.size * 1.3, F.size * 2.2, 1.0, 0.72, 0.32, 0.58);
-      g.glows.add(F.x + 0.1 * Math.sin(t * 9 + F.ph), F.y + 0.55 + 0.15 * Math.sin(t * 13 + F.ph), F.z, F.size * 0.7, F.size * 1.3, 1.0, 0.9, 0.6, 0.8);
-      this.decals.add(F.x, F.z, 5.2, 1.0, 0.38, 0.11, 0.30 * F.bright * f);
+      g.glows.add(F.x, F.y + 0.25, F.z, F.size * 4.2 * f, F.size * 5 * f, 0.18, 0.36, 0.85, 0.20);
+      g.glows.add(F.x, F.y + 0.2 + 0.08 * Math.sin(t * 17 + F.ph), F.z, F.size * 1.3, F.size * 2.2, 0.36, 0.58, 0.95, 0.58);
+      g.glows.add(F.x + 0.1 * Math.sin(t * 9 + F.ph), F.y + 0.55 + 0.15 * Math.sin(t * 13 + F.ph), F.z, F.size * 0.7, F.size * 1.3, 0.62, 0.82, 1.0, 0.8);
+      this.decals.add(F.x, F.z, 5.2, 0.24, 0.48, 0.92, 0.30 * F.bright * f);
     }
     for (let i = 0; i < 14; i++) {
       const a = i * 2.399 + t * 0.02, r = 9 + (i * 7 % 13);
