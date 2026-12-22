@@ -20,6 +20,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 export class MP {
   constructor(gfx, world, fx, ui, audio, lib, cam, opt = {}) {
     this.gfx = gfx; this.world = world; this.fx = fx; this.ui = ui; this.audio = audio; this.lib = lib; this.cam = cam;
+    this.ui.mp = this;            // 告诉界面层现在走联机：触摸摇杆 / 虚拟按键 / 键鼠都要认联机这一套
     this.opt = opt;
     this.room = opt.room || 'rain';
     this.name = opt.name || ('客' + Math.floor(Math.random() * 900 + 100));
@@ -75,6 +76,8 @@ export class MP {
     }
     this._buildHud();
     this._bindKeys();
+    this.ui._syncInputMode();   // 联机：触屏设备同时把虚拟按键 / 横屏判定接上（开局后才显示按键）
+    this.ui._orient();
     this._boot();      // 放最后：_boot 里要刷 HUD，得等 HUD 建好
   }
 
@@ -122,14 +125,14 @@ export class MP {
   // ---------------- 界面 ----------------
   _buildHud() {
     const st = document.createElement('style');
-    st.textContent = `#mpHud{position:fixed;left:10px;top:10px;z-index:9000;font:13px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#e8e2d6;background:rgba(18,20,22,.72);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:10px 12px;min-width:190px;backdrop-filter:blur(4px)}
+    st.textContent = `#mpHud{position:fixed;left:10px;top:10px;z-index:9000;pointer-events:none;font:13px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#e8e2d6;background:rgba(18,20,22,.72);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:10px 12px;min-width:190px;backdrop-filter:blur(4px)}
 #mpHud b{color:#9fd8c0;font-weight:600}
 #mpHud .row{display:flex;justify-content:space-between;gap:14px}
 #mpHud .dim{color:#9a948a}
 #mpHud .err{color:#ff9d8a}
 #mpHud .ok{color:#8fe0b0}
 #mpHud .p{margin-top:4px;padding-top:4px;border-top:1px solid rgba(255,255,255,.1)}
-#mpHud button{margin-top:8px;width:100%;padding:6px 8px;background:#2f6f5e;color:#fff;border:0;border-radius:6px;font-size:13px;cursor:pointer}
+#mpHud button{margin-top:8px;width:100%;padding:6px 8px;background:#2f6f5e;color:#fff;border:0;border-radius:6px;font-size:13px;cursor:pointer;pointer-events:auto}
 #mpHud button:disabled{background:#4a4f4c;cursor:default}
 #mpHud button#mpAcct{background:rgba(232,201,138,.10);border:1px solid rgba(232,201,138,.45);color:#e8c98a;font-size:12px;letter-spacing:.06em}
 #mpHud button#mpAcct:hover{background:rgba(232,201,138,.18)}
@@ -213,6 +216,7 @@ export class MP {
       if (btn) btn.style.display = 'none';
       // 地图布局跟服务器对齐（种子一致 → 布局逐格一致）
       if (s.sd !== undefined && (s.sd !== this.seed || s.op !== this.openId)) this.applyLayout(s.sd, s.op);
+      if (this.ui._syncInputMode) this.ui._syncInputMode();   // 开局了才把手机虚拟按键亮出来
     }
     // 敌人
     for (const e of s.e) {
@@ -262,10 +266,18 @@ export class MP {
     const me = this.local;
     const w = this.hud.querySelector('#mpWorld');
     if (!w) return;
+    // 身边 2.1 米内有没开的容器 → 面板提示「可搜刮」，手机上的「搜」键同时亮起（和服务端 _search 同一个范围）
+    let near = false;
+    if (me && this.world.containers) for (const c of this.world.containers) { if (!c.done && Math.hypot(c.x - me.x, c.z - me.z) < 2.1) { near = true; break; } }
+    if (me) {
+      const bs = document.getElementById('bSearch'); if (bs) bs.classList.toggle('on', near);
+      const bu = document.getElementById('bUlt'); if (bu) bu.classList.toggle('ready', (me.qi || 0) >= 100);
+    }
     const al = ALARM_NAME[s.al] || '风平浪静';
     const ex = s.ex ? ('撤离点已开：' + s.ex) : ('撤离点 ' + Math.max(0, Math.ceil(60 - s.exT)) + ' 秒后开');
     w.innerHTML = `<div class="row"><span class="dim">警戒</span><span>${al}</span></div>
-<div class="row"><span class="dim">撤离</span><span>${ex}</span></div>`;
+<div class="row"><span class="dim">撤离</span><span>${ex}</span></div>
+<div class="row"><span class="dim">附近</span><span>${near ? '可搜刮' : '—'}</span></div>`;
     const p = this.hud.querySelector('#mpPlayers');
     if (p && this.heroes) {
       p.innerHTML = this.heroes.map((h) => `<div class="row"><span>${esc(h.name)}${h.id === this.me ? '（你）' : ''}</span><span>${Math.max(0, h.hp)}/${h.maxHp}${h.down ? ' 倒地' : ''}${h.out ? ' 已撤' : ''}</span></div>`).join('');
@@ -366,9 +378,10 @@ export class MP {
         ax = (px - this.local.x) / l; az = (pz - this.local.z) / l;
       }
     }
-    // 「斩」按下用计数器传（服务端按次数收）
+    // 「斩」按下用计数器传（服务端按次数收）；atkPressed 兜住手机上的极短轻点（按下和抬起落在同一帧里）
     const held = !!I.atk;
-    if (held && !this.prevAtk) this.atkPress++;
+    if ((held && !this.prevAtk) || I.atkPressed) this.atkPress++;
+    I.atkPressed = false;
     this.prevAtk = held;
     // 一次性动作
     const dash = I.dash ? 1 : 0, ult = I.ult ? 1 : 0, search = I.search ? 1 : 0, heal = I.heal ? 1 : 0, use = I.use ? 1 : 0;

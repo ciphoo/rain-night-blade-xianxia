@@ -38,7 +38,7 @@ function gridHTML(bag, act, sel, w) {
 
 export class UI {
   constructor(gfx) {
-    this.gfx = gfx; this.input = new Input(); this.on = {}; this.game = null; this.paused = false;
+    this.gfx = gfx; this.input = new Input(); this.on = {}; this.game = null; this.paused = false; this.mp = null;
     this._v = new THREE.Vector3(); this._p = { x: 0, y: 0, ok: false };
     this.floats = []; this.marks = []; this.arrows = [];
     this.tab = 'raid'; this.sel = null; this.diff = 'chuang'; this.bagOpen = false; this.bagSel = -1; this.bagDirty = true; this.abandonArmed = false;
@@ -58,13 +58,16 @@ export class UI {
 
   // ---------------- 输入模式 / 屏幕方向 ----------------
   _touchUI() { return this.input.touch || coarse(); }   // 收到过真实触摸也算触屏（触屏笔记本默认按桌面显示，一碰就切过来）
+  /* 现在能操作角色吗：单机看 game.state === 'raid'，联机看房间是否已开局 */
+  _canAct() { return this.mp ? !!this.mp.started : !!(this.game && this.game.state === 'raid'); }
   /* 触屏 / 桌面两套界面：标题页按键提示、虚拟按键、行囊面板靠左（#ui.touchui） */
   _syncInputMode() {
     const t = this._touchUI();
     $('keys').textContent = t ? '左半屏拖动走位 · 点「斩」出刀、按住蓄力 ·「闪」躲红圈 ·「绝」放绝技 ·「搜」搜刮 ·「药」疗伤 ·「用」推箱 / 点火' : 'WASD 走位 · J / 鼠标左键 出刀（按住蓄力）· 空格 闪避 · L 绝技 · E 搜刮 · Q 服药 · C 用（推箱 / 点火）· Tab 行囊';
     const tp = document.querySelector('#title .tap'); if (tp) tp.textContent = t ? '轻触屏幕开始' : '点击开始';   // 第十批 C：触屏别再说「点击」
     $('ui').classList.toggle('touchui', t);
-    if (this.game && this.game.state === 'raid') show($('pad'), t);
+    $('pad').classList.toggle('mp', !!this.mp);
+    show($('pad'), this._canAct() && t);
   }
   /* 摇杆起手区的右边界：默认左 62%；行囊面板打开时面板占住左边，摇杆改到面板与虚拟按键之间起手
      宽度按可视视口算：Safari 工具栏展开时布局视口比看得见的宽，用 innerWidth 会把摇杆区推到看不见的地方 */
@@ -90,7 +93,7 @@ export class UI {
     const cv = $('c'), I = this.input, st = I.stick;
     const place = () => { const el = $('stick'); el.style.transform = 'translate(' + st.x0 + 'px,' + st.y0 + 'px)'; };
     cv.addEventListener('pointerdown', (e) => {
-      const g = this.game; if (!g || g.state !== 'raid' || this.paused) return;
+      const g = this.game; if (!g || !this._canAct() || this.paused) return;
       if (e.pointerType === 'mouse') {
         I.mouse.x = e.clientX; I.mouse.y = e.clientY; I.mouse.moved = I.t;
         if (e.button === 0) { I.mouse.down = true; I.atk = true; I.atkPressed = true; } else if (e.button === 2) I.dash = true;
@@ -148,20 +151,23 @@ export class UI {
     }
     $('ui').addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) { this._act(el.dataset.act, el.dataset); el.blur(); } });
     window.addEventListener('keydown', (e) => {
+      if (e.target && /input|textarea/i.test(e.target.tagName)) return;   // 账号面板输用户名 / 密码时别把按键当成游戏操作
       if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
       if (e.repeat) return;
       I.keys[e.code] = true;
       // 暂停中只认暂停键：闪避 / 行囊 / 出刀 / 搜刮 / 服药都不许漏进来（否则一恢复就立刻触发）
       if (this.paused) { if (e.code === 'Escape' || e.code === 'KeyP') { const g = this.game; if (g && g.state === 'raid' && this.on.pause) this.on.pause(); } return; }
-      const g = this.game, s = g ? g.state : 'title';
-      if (e.code === 'Tab' || e.code === 'KeyB') { if (s === 'raid') this.toggleBag(); }
+      // 联机模式下 game.state 一直是单机的 title：按键要按「联机是否已开局」来认，免得空格 / 回车把单机营帐界面打开
+      const g = this.game, s = this.mp ? (this.mp.started ? 'raid' : 'lobby') : (g ? g.state : 'title');
+      const solo = s === 'raid' && !this.mp;
+      if (e.code === 'Tab' || e.code === 'KeyB') { if (solo) this.toggleBag(); }
       else if (e.code === 'Space') { if (s === 'raid') I.dash = true; else if (s === 'title') this.on.start && this.on.start(); }
       else if (e.code === 'KeyJ' || e.code === 'KeyK') { if (s === 'raid') { I.atk = true; I.atkPressed = true; } }
       else if (e.code === 'KeyL' || e.code === 'KeyR') { if (s === 'raid') I.ult = true; }
       else if (e.code === 'KeyE' || e.code === 'KeyF') { if (s === 'raid') I.search = true; }
       else if (e.code === 'KeyQ' || e.code === 'KeyH') { if (s === 'raid') I.heal = true; }
       else if (e.code === 'KeyC' || e.code === 'KeyG') { if (s === 'raid') I.use = true; }   // 第六批：「用」推箱 / 点火
-      else if (e.code === 'Escape' || e.code === 'KeyP') { if (s === 'raid') { if (this.bagOpen) this.toggleBag(false); else if (this.on.pause) this.on.pause(); } }
+      else if (e.code === 'Escape' || e.code === 'KeyP') { if (solo) { if (this.bagOpen) this.toggleBag(false); else if (this.on.pause) this.on.pause(); } }
       else if (e.code === 'Enter') { if (s === 'title') this.on.start && this.on.start(); }
     });
     window.addEventListener('keyup', (e) => { I.keys[e.code] = false; if (e.code === 'KeyJ' || e.code === 'KeyK') I.atk = false; });
@@ -531,7 +537,8 @@ export class UI {
   frame(rdt) {
     const g = this.game; if (!g) return;
     if (this.bannerT > 0) this.bannerT = Math.max(0, this.bannerT - rdt);   // 第十批 A1：开局标题计时（标题还在时隐藏箭头标注）
-    if (g.state !== 'title' && g.state !== 'camp') { this._hud(rdt); this._padAvoid(rdt); }
+    if (this.mp) this._padAvoid(rdt);
+    else if (g.state !== 'title' && g.state !== 'camp') { this._hud(rdt); this._padAvoid(rdt); }
     const F = this.floats;
     for (let i = F.length - 1; i >= 0; i--) {
       const f = F[i]; f.life -= rdt;

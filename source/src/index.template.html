@@ -93,6 +93,8 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 #knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:radial-gradient(rgba(255,255,255,.6),rgba(255,255,255,.2))}
 #pad{position:absolute;right:calc(16px + var(--safe-r, env(safe-area-inset-right)));bottom:calc(20px + var(--safe-b, env(safe-area-inset-bottom)) + var(--pad-lift,0px));width:270px;height:200px}
 #pad button{position:absolute;border-radius:50%;border:1px solid rgba(255,255,255,.42);background:rgba(8,12,20,.5);padding:0;touch-action:none;font-size:24px;overflow:hidden}
+/* 联机副本没有行囊 / 推物交互：把用不上的两个键收起来，别让手机玩家点了没反应 */
+#pad.mp #bBag,#pad.mp #bUse{display:none}
 #bAtk{right:0;bottom:0;width:108px;height:108px;font-size:40px!important;border-color:rgba(255,255,255,.75)!important;background:rgba(24,34,54,.6)!important}
 #bDash{right:118px;bottom:2px;width:76px;height:76px;--cd:0}
 #bDash::after{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(rgba(0,0,0,.62) calc(var(--cd)*360deg),transparent 0);pointer-events:none}
@@ -130,7 +132,7 @@ html,body{margin:0;height:100%;background:#05070d;overflow:hidden;touch-action:n
 #acctBox .abox{width:min(92vw,340px);padding:22px 20px;background:linear-gradient(rgba(16,21,33,.97),rgba(9,12,20,.98));border:1px solid rgba(232,201,138,.4);display:flex;flex-direction:column;gap:10px}
 #acctBox h4{margin:0;font-size:17px;letter-spacing:.5em;margin-left:.5em;color:var(--gold);text-align:center;font-weight:600}
 #acctBox .who{font-size:12px;color:#a8a090;text-align:center;line-height:1.7;letter-spacing:.06em}
-#acctBox input{width:100%;padding:9px 11px;background:rgba(8,11,18,.9);border:1px solid rgba(232,201,138,.28);color:#f0e8d4;font-size:15px;letter-spacing:.06em;box-sizing:border-box;font-family:inherit}
+#acctBox input{width:100%;padding:9px 11px;background:rgba(8,11,18,.9);border:1px solid rgba(232,201,138,.28);color:#f0e8d4;font-size:15px;letter-spacing:.06em;box-sizing:border-box;font-family:inherit;touch-action:manipulation;-webkit-user-select:text;user-select:text}
 #acctBox input:focus{outline:none;border-color:rgba(232,201,138,.7)}
 #acctBox .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #acctBox button{padding:9px 16px;background:rgba(20,26,38,.9);border:1px solid rgba(232,201,138,.55);color:var(--gold);font-size:13px;letter-spacing:.25em;cursor:pointer;font-family:inherit}
